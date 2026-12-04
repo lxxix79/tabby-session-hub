@@ -1,0 +1,674 @@
+import { Component, Input, OnInit, Optional } from '@angular/core'
+import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
+import { ConfigService } from 'tabby-core'
+import { PasswordStorageService } from 'tabby-ssh'
+import { tr } from './i18n'
+import {
+    ForwardedPortConfig,
+    generateId,
+    getSessionHubConfig,
+    HubLanguage,
+    OverrideMode,
+    SessionLogMode,
+} from './types'
+
+type EditorSection = 'connection' | 'auth' | 'ports' | 'keepalive' | 'log'
+
+@Component({
+    selector: 'tsh-session-editor-modal',
+    styles: [`
+        .tsh-editor {
+            display: flex;
+            min-height: 470px;
+            max-height: 78vh;
+        }
+        .tsh-nav {
+            width: 170px;
+            flex-shrink: 0;
+            padding: 16px 10px;
+            border-right: 1px solid var(--bs-border-color, rgba(128,128,128,0.2));
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .tsh-nav-btn {
+            border: none;
+            background: transparent;
+            color: inherit;
+            text-align: left;
+            padding: 10px 12px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            opacity: 0.78;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            transition: background 0.15s ease, opacity 0.15s ease;
+        }
+        .tsh-nav-btn:hover {
+            background: rgba(128,128,128,0.12);
+            opacity: 1;
+        }
+        .tsh-nav-btn.active {
+            background: var(--bs-primary, #3b82f6);
+            color: #fff;
+            opacity: 1;
+        }
+        .tsh-body {
+            flex: 1;
+            padding: 20px 24px;
+            overflow-y: auto;
+        }
+        .tsh-card {
+            padding: 14px 16px;
+            border-radius: 10px;
+            background: rgba(128,128,128,0.07);
+            border: 1px solid var(--bs-border-color, rgba(128,128,128,0.16));
+            margin-bottom: 14px;
+        }
+        .tsh-seg {
+            display: inline-flex;
+            padding: 3px;
+            border-radius: 8px;
+            background: rgba(128,128,128,0.14);
+            gap: 3px;
+            flex-wrap: wrap;
+        }
+        .tsh-seg button {
+            border: none;
+            background: transparent;
+            color: inherit;
+            padding: 5px 11px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 500;
+            cursor: pointer;
+            opacity: 0.78;
+        }
+        .tsh-seg button.active {
+            background: var(--bs-primary, #3b82f6);
+            color: #fff;
+            opacity: 1;
+        }
+        .tsh-pill {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 11px;
+            background: rgba(128,128,128,0.18);
+            cursor: pointer;
+            margin-right: 6px;
+        }
+        .tsh-pill:hover {
+            background: var(--bs-primary, #3b82f6);
+            color: #fff;
+        }
+        .tsh-grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+        .tsh-pf-row {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .tsh-pf-inputs {
+            display: grid;
+            grid-template-columns: 1fr 86px 22px 1fr 86px;
+            gap: 6px;
+            align-items: center;
+        }
+    `],
+    template: `
+        <div class="modal-header py-2 px-3">
+            <h5 class="modal-title m-0" style="font-size:15px;">
+                Session Hub · {{ isNew ? t('editorNewTitle') : t('editorEditTitle') }}
+            </h5>
+            <button type="button" class="btn-close" aria-label="Close" (click)="activeModal.dismiss()"></button>
+        </div>
+
+        <div class="tsh-editor">
+            <div class="tsh-nav">
+                <button type="button" class="tsh-nav-btn" [class.active]="section === 'connection'" (click)="section = 'connection'">
+                    <span>{{ t('navConn') }}</span>
+                </button>
+                <button type="button" class="tsh-nav-btn" [class.active]="section === 'auth'" (click)="section = 'auth'">
+                    <span>{{ t('navAuth') }}</span>
+                </button>
+                <button type="button" class="tsh-nav-btn" [class.active]="section === 'ports'" (click)="section = 'ports'">
+                    <span>{{ t('navPorts') }}</span>
+                    <span class="badge bg-secondary" *ngIf="forwardedPorts.length">{{ forwardedPorts.length }}</span>
+                </button>
+                <button type="button" class="tsh-nav-btn" [class.active]="section === 'keepalive'" (click)="section = 'keepalive'">
+                    <span>{{ t('navKeepAlive') }}</span>
+                    <span class="badge bg-info" *ngIf="kaMode === 'enabled' && kaPayload">STR</span>
+                </button>
+                <button type="button" class="tsh-nav-btn" [class.active]="section === 'log'" (click)="section = 'log'">
+                    <span>{{ t('navLog') }}</span>
+                    <span class="badge bg-success" *ngIf="logPolicy === 'enabled'">LOG</span>
+                    <span class="badge bg-secondary" *ngIf="logPolicy === 'disabled'">OFF</span>
+                </button>
+            </div>
+
+            <div class="tsh-body">
+                <!-- 1. 基础连接 -->
+                <div *ngIf="section === 'connection'">
+                    <div class="tsh-card">
+                        <div class="mb-3">
+                            <label class="form-label small text-muted">{{ t('sessionName') }}</label>
+                            <input type="text" class="form-control" [(ngModel)]="name" [placeholder]="t('sessionNamePh')" />
+                        </div>
+                        <div class="mb-0">
+                            <label class="form-label small text-muted">{{ t('groupLabel') }}</label>
+                            <input type="text" class="form-control" list="tsh-group-list" [(ngModel)]="groupName" [placeholder]="t('groupPh')" />
+                            <datalist id="tsh-group-list">
+                                <option *ngFor="let g of existingGroupNames" [value]="g"></option>
+                            </datalist>
+                        </div>
+                    </div>
+
+                    <div class="tsh-card">
+                        <div class="tsh-grid-2 mb-3">
+                            <div>
+                                <label class="form-label small text-muted">{{ t('hostLabel') }}</label>
+                                <input type="text" class="form-control" [(ngModel)]="host" placeholder="10.0.0.1" />
+                            </div>
+                            <div>
+                                <label class="form-label small text-muted">{{ t('portLabel') }}</label>
+                                <div class="d-flex gap-2 align-items-center">
+                                    <input type="number" class="form-control" [(ngModel)]="port" min="1" max="65535" />
+                                    <span class="tsh-pill" (click)="port = 22">22</span>
+                                    <span class="tsh-pill" (click)="port = 2222">2222</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="form-label small text-muted">{{ t('userLabel') }}</label>
+                            <input type="text" class="form-control" [(ngModel)]="user" placeholder="root" />
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. 认证与跳板 -->
+                <div *ngIf="section === 'auth'">
+                    <div class="tsh-card">
+                        <div class="small text-muted mb-2">{{ t('authMethod') }}</div>
+                        <div class="tsh-seg mb-3">
+                            <button type="button" [class.active]="authMode === 'password'" (click)="authMode = 'password'">{{ t('authPwdSave') }}</button>
+                            <button type="button" [class.active]="authMode === 'keyboardInteractive'" (click)="authMode = 'keyboardInteractive'">{{ t('authKbd') }}</button>
+                            <button type="button" [class.active]="authMode === 'publicKey'" (click)="authMode = 'publicKey'">{{ t('authKey') }}</button>
+                            <button type="button" [class.active]="authMode === 'agent'" (click)="authMode = 'agent'">SSH Agent</button>
+                        </div>
+
+                        <div *ngIf="authMode === 'password'">
+                            <label class="form-label small text-muted">{{ t('pwdLabel') }}</label>
+                            <div class="input-group">
+                                <input
+                                    [type]="showPassword ? 'text' : 'password'"
+                                    class="form-control"
+                                    [(ngModel)]="password"
+                                    [placeholder]="t('pwdPh')"
+                                />
+                                <button type="button" class="btn btn-outline-secondary" (click)="showPassword = !showPassword">
+                                    {{ showPassword ? t('hide') : t('show') }}
+                                </button>
+                            </div>
+                            <div class="text-muted mt-2" style="font-size:11px;">
+                                {{ t('pwdTip') }}
+                            </div>
+                        </div>
+
+                        <div *ngIf="authMode === 'keyboardInteractive'">
+                            <label class="form-label small text-muted">{{ t('kbdPwdLabel') }}</label>
+                            <div class="input-group mb-2">
+                                <input
+                                    [type]="showPassword ? 'text' : 'password'"
+                                    class="form-control"
+                                    [(ngModel)]="password"
+                                    [placeholder]="t('kbdPwdPh')"
+                                />
+                                <button type="button" class="btn btn-outline-secondary" (click)="showPassword = !showPassword">
+                                    {{ showPassword ? t('hide') : t('show') }}
+                                </button>
+                            </div>
+                            <div class="text-muted" style="font-size:11px;">
+                                {{ t('kbdTip') }}
+                            </div>
+                        </div>
+
+                        <div *ngIf="authMode === 'publicKey'">
+                            <label class="form-label small text-muted">{{ t('keyPathLabel') }}</label>
+                            <input type="text" class="form-control" [(ngModel)]="privateKeyPath" placeholder="C:\\Users\\you\\.ssh\\id_ed25519" />
+                        </div>
+
+                        <div *ngIf="authMode === 'agent'" class="d-flex justify-content-between align-items-center">
+                            <span class="small">{{ t('agentForwardDesc') }}</span>
+                            <toggle [(ngModel)]="agentForward"></toggle>
+                        </div>
+                    </div>
+
+                    <div class="tsh-card">
+                        <label class="form-label small text-muted">{{ t('jumpHostLabel') }}</label>
+                        <select class="form-select" [(ngModel)]="jumpHost">
+                            <option value="">{{ t('directConnect') }}</option>
+                            <option *ngFor="let p of otherSshProfiles" [value]="p.id">
+                                {{ p.name }} ({{ p.options?.host }})
+                            </option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- 3. 端口转发 -->
+                <div *ngIf="section === 'ports'">
+                    <div *ngIf="!forwardedPorts.length" class="tsh-card text-center text-muted small py-4">
+                        {{ t('noPorts') }}
+                    </div>
+
+                    <div class="tsh-card tsh-pf-row" *ngFor="let pf of forwardedPorts; let idx = index">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div class="tsh-seg">
+                                <button type="button" [class.active]="pf.type === 'Local'" (click)="pf.type = 'Local'">Local</button>
+                                <button type="button" [class.active]="pf.type === 'Remote'" (click)="pf.type = 'Remote'">Remote</button>
+                                <button type="button" [class.active]="pf.type === 'Dynamic'" (click)="pf.type = 'Dynamic'">Dynamic</button>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline-danger" (click)="removePortForward(idx)">{{ t('delete') }}</button>
+                        </div>
+
+                        <div class="tsh-pf-inputs">
+                            <input type="text" class="form-control form-control-sm" [(ngModel)]="pf.host" placeholder="127.0.0.1" />
+                            <input type="number" class="form-control form-control-sm" [(ngModel)]="pf.port" [placeholder]="t('localPortPh')" />
+                            <span class="text-center text-muted">→</span>
+                            <input type="text" class="form-control form-control-sm" [(ngModel)]="pf.targetAddress" [disabled]="pf.type === 'Dynamic'" [placeholder]="t('targetAddrPh')" />
+                            <input type="number" class="form-control form-control-sm" [(ngModel)]="pf.targetPort" [disabled]="pf.type === 'Dynamic'" [placeholder]="t('targetPortPh')" />
+                        </div>
+
+                        <input type="text" class="form-control form-control-sm" [(ngModel)]="pf.description" [placeholder]="t('pfDescPh')" />
+                    </div>
+
+                    <button type="button" class="btn btn-outline-primary btn-sm w-100" (click)="addPortForward()">
+                        {{ t('addPortRule') }}
+                    </button>
+                </div>
+
+                <!-- 4. 保活设置 -->
+                <div *ngIf="section === 'keepalive'">
+                    <div class="tsh-card">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <div>
+                                <div class="fw-semibold" style="font-size:13px;">{{ t('protoKaTitle') }}</div>
+                                <div class="text-muted" style="font-size:11px;">{{ t('protoKaDesc') }}</div>
+                            </div>
+                            <div class="tsh-seg">
+                                <button type="button" [class.active]="protoMode === 'inherit'" (click)="protoMode = 'inherit'">{{ t('followGlobal') }}</button>
+                                <button type="button" [class.active]="protoMode === 'enabled'" (click)="protoMode = 'enabled'">{{ t('enable') }}</button>
+                                <button type="button" [class.active]="protoMode === 'disabled'" (click)="protoMode = 'disabled'">{{ t('disable') }}</button>
+                            </div>
+                        </div>
+                        <div *ngIf="protoMode === 'enabled'" class="mt-2 d-flex align-items-center gap-2">
+                            <span class="small text-muted">{{ t('protoIntervalLabel') }}</span>
+                            <input type="number" min="5" class="form-control form-control-sm" style="max-width:110px;" [(ngModel)]="protoInterval" />
+                        </div>
+                    </div>
+
+                    <div class="tsh-card">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <div>
+                                <div class="fw-semibold" style="font-size:13px;">{{ t('idleStrTitle') }}</div>
+                                <div class="text-muted" style="font-size:11px;">{{ t('idleStrDesc') }}</div>
+                            </div>
+                            <div class="tsh-seg">
+                                <button type="button" [class.active]="kaMode === 'inherit'" (click)="kaMode = 'inherit'">{{ t('followGlobal') }}</button>
+                                <button type="button" [class.active]="kaMode === 'enabled'" (click)="kaMode = 'enabled'">{{ t('enable') }}</button>
+                                <button type="button" [class.active]="kaMode === 'disabled'" (click)="kaMode = 'disabled'">{{ t('disable') }}</button>
+                            </div>
+                        </div>
+
+                        <div *ngIf="kaMode === 'enabled'" class="mt-3">
+                            <div class="tsh-grid-2 mb-3">
+                                <div>
+                                    <label class="form-label small text-muted">{{ t('idlePeriodLabel') }}</label>
+                                    <input type="number" min="5" class="form-control" [(ngModel)]="kaIdleSeconds" />
+                                </div>
+                                <div>
+                                    <label class="form-label small text-muted">{{ t('payloadLabel') }}</label>
+                                    <input type="text" class="form-control" [(ngModel)]="kaPayload" [placeholder]="t('payloadPh')" />
+                                </div>
+                            </div>
+
+                            <div class="mb-3">
+                                <span class="small text-muted me-2">{{ t('quickFill') }}</span>
+                                <span class="tsh-pill" (click)="kaPayload = 'date\\r'">date\\r</span>
+                                <span class="tsh-pill" (click)="kaPayload = ' \\b'">{{ t('spaceBs') }}</span>
+                                <span class="tsh-pill" (click)="kaPayload = ''">{{ t('clearDisable') }}</span>
+                            </div>
+
+                            <div class="d-flex justify-content-between align-items-center">
+                                <div>
+                                    <div class="small">{{ t('resetOutputTitle') }}</div>
+                                    <div class="text-muted" style="font-size:11px;">{{ t('resetOutputDesc') }}</div>
+                                </div>
+                                <toggle [(ngModel)]="kaResetOnOutput"></toggle>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 5. 会话日志 -->
+                <div *ngIf="section === 'log'">
+                    <div class="tsh-card">
+                        <div class="small text-muted mb-2">{{ t('sessionLogPolicy') }}</div>
+                        <div class="tsh-seg">
+                            <button type="button" [class.active]="logPolicy === 'inherit'" (click)="logPolicy = 'inherit'">{{ t('followGlobal') }}</button>
+                            <button type="button" [class.active]="logPolicy === 'enabled'" (click)="logPolicy = 'enabled'">{{ t('enable') }}</button>
+                            <button type="button" [class.active]="logPolicy === 'disabled'" (click)="logPolicy = 'disabled'">{{ t('disable') }}</button>
+                        </div>
+                    </div>
+
+                    <div class="tsh-card" *ngIf="logPolicy === 'enabled'">
+                        <div class="mb-3">
+                            <div class="small text-muted mb-2">{{ t('logModeLabel') }}</div>
+                            <div class="tsh-seg">
+                                <button type="button" [class.active]="logMode === 'clean'" (click)="logMode = 'clean'">
+                                    {{ t('cleanMode') }}
+                                </button>
+                                <button type="button" [class.active]="logMode === 'raw'" (click)="logMode = 'raw'">
+                                    {{ t('rawMode') }}
+                                </button>
+                            </div>
+                            <div class="text-muted mt-1" style="font-size:11px;">
+                                {{ t('logModeDesc') }}
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="form-label small text-muted">{{ t('customLogDir') }}</label>
+                            <input type="text" class="form-control font-monospace" [(ngModel)]="logDirectory" placeholder="D:\\Logs\\Prod" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal-footer py-2 px-3">
+            <button type="button" class="btn btn-link text-muted" (click)="activeModal.dismiss()">{{ t('cancel') }}</button>
+            <button type="button" class="btn btn-primary" [disabled]="!host.trim()" (click)="save()">{{ t('saveSession') }}</button>
+        </div>
+    `,
+})
+export class SessionEditorModalComponent implements OnInit {
+    @Input() profile: any = null
+    @Input() defaultGroupName = ''
+
+    lang: HubLanguage = 'zh'
+    section: EditorSection = 'connection'
+    isNew = true
+
+    name = ''
+    groupName = ''
+    host = ''
+    port = 22
+    user = 'root'
+
+    authMode: 'password' | 'keyboardInteractive' | 'publicKey' | 'agent' = 'password'
+    password = ''
+    showPassword = false
+    privateKeyPath = ''
+    agentForward = false
+    jumpHost = ''
+
+    forwardedPorts: ForwardedPortConfig[] = []
+
+    protoMode: OverrideMode = 'inherit'
+    protoInterval = 60
+
+    kaMode: OverrideMode = 'inherit'
+    kaIdleSeconds = 600
+    kaPayload = ''
+    kaResetOnOutput = true
+
+    logPolicy: OverrideMode = 'inherit'
+    logMode: SessionLogMode = 'clean'
+    logDirectory = ''
+
+    existingGroupNames: string[] = []
+    otherSshProfiles: any[] = []
+
+    constructor(
+        public activeModal: NgbActiveModal,
+        private config: ConfigService,
+        @Optional() private passwordStorage?: PasswordStorageService,
+    ) {}
+
+    t(key: string): string {
+        return tr(this.lang, key)
+    }
+
+    async ngOnInit(): Promise<void> {
+        const hubCfg = getSessionHubConfig(this.config)
+        this.lang = hubCfg.language
+
+        const groups = this.config.store.groups || []
+        this.existingGroupNames = groups.map((g: any) => g.name).filter(Boolean)
+
+        const allProfiles = this.config.store.profiles || []
+        const currentId = this.profile?.id || ''
+        this.otherSshProfiles = allProfiles.filter((p: any) => p.type === 'ssh' && p.id !== currentId)
+
+        this.protoInterval = hubCfg.protocolKeepAliveInterval
+        this.kaIdleSeconds = hubCfg.idleSeconds
+        this.kaPayload = hubCfg.payload
+        this.kaResetOnOutput = hubCfg.resetOnOutput
+        this.logMode = hubCfg.logMode
+
+        if (this.profile) {
+            this.isNew = false
+            this.name = this.profile.name || ''
+            const grp = groups.find((g: any) => g.id === this.profile.group)
+            this.groupName = grp?.name || ''
+
+            const opt = this.profile.options || {}
+            this.host = opt.host || ''
+            this.port = opt.port || 22
+            this.user = opt.user || ''
+            this.jumpHost = opt.jumpHost || ''
+            this.agentForward = Boolean(opt.agentForward)
+
+            if (opt.auth === 'publicKey' || (Array.isArray(opt.privateKeys) && opt.privateKeys.length > 0)) {
+                this.authMode = 'publicKey'
+                this.privateKeyPath = opt.privateKeys?.[0] || ''
+            } else if (opt.auth === 'agent') {
+                this.authMode = 'agent'
+            } else if (opt.auth === 'keyboardInteractive') {
+                this.authMode = 'keyboardInteractive'
+            } else {
+                this.authMode = 'password'
+            }
+
+            if (this.passwordStorage) {
+                try {
+                    const savedPwd = await this.passwordStorage.loadPassword(this.profile)
+                    if (savedPwd) this.password = savedPwd
+                } catch {}
+            }
+
+            this.forwardedPorts = (opt.forwardedPorts || []).map((pf: any) => ({
+                type: pf.type || 'Local',
+                host: pf.host || '127.0.0.1',
+                port: pf.port || 0,
+                targetAddress: pf.targetAddress || '',
+                targetPort: pf.targetPort || 0,
+                description: pf.description || '',
+            }))
+
+            if (this.profile.id) {
+                const kaOv = hubCfg.profileKeepAlive[this.profile.id]
+                if (kaOv) {
+                    this.protoMode = kaOv.protocolMode || 'inherit'
+                    if (kaOv.protocolInterval) this.protoInterval = kaOv.protocolInterval
+                    this.kaMode = kaOv.mode || 'inherit'
+                    if (kaOv.idleSeconds) this.kaIdleSeconds = kaOv.idleSeconds
+                    if (kaOv.payload !== undefined) this.kaPayload = kaOv.payload
+                    if (typeof kaOv.resetOnOutput === 'boolean') this.kaResetOnOutput = kaOv.resetOnOutput
+                }
+
+                const logOv = hubCfg.profileLog[this.profile.id]
+                if (logOv) {
+                    this.logPolicy = logOv.mode || 'inherit'
+                    if (logOv.logMode) this.logMode = logOv.logMode
+                    if (logOv.directory) this.logDirectory = logOv.directory
+                }
+            }
+        } else {
+            this.isNew = true
+            this.groupName = this.defaultGroupName
+        }
+    }
+
+    addPortForward(): void {
+        this.forwardedPorts.push({
+            type: 'Local',
+            host: '127.0.0.1',
+            port: 8080,
+            targetAddress: '127.0.0.1',
+            targetPort: 80,
+            description: '',
+        })
+    }
+
+    removePortForward(index: number): void {
+        this.forwardedPorts.splice(index, 1)
+    }
+
+    private ensureGroupId(name: string): string | undefined {
+        const clean = name.trim()
+        if (!clean) return undefined
+        if (!Array.isArray(this.config.store.groups)) this.config.store.groups = []
+        const existing = this.config.store.groups.find((g: any) => g.name === clean)
+        if (existing) return existing.id
+        const newGroup = { id: generateId('group'), name: clean }
+        this.config.store.groups.push(newGroup)
+        return newGroup.id
+    }
+
+    async save(): Promise<void> {
+        const cleanHost = this.host.trim()
+        if (!cleanHost) return
+
+        const hubCfg = getSessionHubConfig(this.config)
+        const groupId = this.ensureGroupId(this.groupName)
+        const cleanPorts = this.forwardedPorts
+            .filter(pf => pf.port > 0)
+            .map(pf => ({
+                type: pf.type,
+                host: pf.host.trim() || '127.0.0.1',
+                port: Number(pf.port),
+                targetAddress: pf.type === 'Dynamic' ? '' : (pf.targetAddress.trim() || '127.0.0.1'),
+                targetPort: pf.type === 'Dynamic' ? 0 : Number(pf.targetPort || 0),
+                description: pf.description.trim(),
+            }))
+
+        const effectiveProtoEnabled = this.protoMode === 'enabled'
+            ? true
+            : this.protoMode === 'disabled'
+                ? false
+                : hubCfg.protocolKeepAliveEnabled
+        const effectiveProtoInterval = this.protoMode === 'enabled'
+            ? Number(this.protoInterval) || hubCfg.protocolKeepAliveInterval
+            : hubCfg.protocolKeepAliveInterval
+
+        const authValue = this.authMode === 'publicKey'
+            ? 'publicKey'
+            : this.authMode === 'agent'
+                ? 'agent'
+                : this.authMode === 'keyboardInteractive'
+                    ? 'keyboardInteractive'
+                    : (this.password ? 'password' : null)
+
+        const options: any = {
+            ...(this.profile?.options || {}),
+            host: cleanHost,
+            port: Number(this.port) || 22,
+            user: this.user.trim() || 'root',
+            auth: authValue,
+            privateKeys: this.authMode === 'publicKey' && this.privateKeyPath.trim()
+                ? [this.privateKeyPath.trim()]
+                : [],
+            agentForward: this.agentForward,
+            jumpHost: this.jumpHost || null,
+            forwardedPorts: cleanPorts,
+            keepaliveInterval: effectiveProtoEnabled ? Math.max(5, effectiveProtoInterval) * 1000 : 0,
+            keepaliveCountMax: 3,
+        }
+
+        if (!Array.isArray(this.config.store.profiles)) this.config.store.profiles = []
+
+        let targetId: string
+        let targetProfile: any
+        if (this.isNew) {
+            targetId = generateId('ssh:hub')
+            targetProfile = {
+                id: targetId,
+                type: 'ssh',
+                name: this.name.trim() || `${options.user}@${cleanHost}`,
+                options,
+            }
+            if (groupId) targetProfile.group = groupId
+            this.config.store.profiles.push(targetProfile)
+        } else {
+            // 原生创建的 Tabby 会话可能没有持久化 id，保存时自动补全
+            if (!this.profile.id) {
+                this.profile.id = generateId('ssh:hub')
+            }
+            targetId = this.profile.id
+            this.profile.name = this.name.trim() || `${options.user}@${cleanHost}`
+            this.profile.options = options
+            if (groupId) this.profile.group = groupId
+            else delete this.profile.group
+            targetProfile = this.profile
+        }
+
+        if (this.passwordStorage && (this.authMode === 'password' || this.authMode === 'keyboardInteractive')) {
+            try {
+                if (this.password) {
+                    await this.passwordStorage.savePassword(targetProfile, this.password)
+                } else {
+                    await this.passwordStorage.deletePassword(targetProfile)
+                }
+            } catch (err) {
+                console.warn('[Session Hub] Password vault save warning:', err)
+            }
+        }
+
+        const nextKeepAlive = { ...(hubCfg.profileKeepAlive || {}) }
+        if (this.kaMode === 'inherit' && this.protoMode === 'inherit') {
+            delete nextKeepAlive[targetId]
+        } else {
+            nextKeepAlive[targetId] = {
+                protocolMode: this.protoMode,
+                protocolInterval: Number(this.protoInterval) || hubCfg.protocolKeepAliveInterval,
+                mode: this.kaMode,
+                idleSeconds: Number(this.kaIdleSeconds) || hubCfg.idleSeconds,
+                payload: this.kaPayload,
+                resetOnOutput: this.kaResetOnOutput,
+            }
+        }
+        hubCfg.profileKeepAlive = nextKeepAlive
+
+        const nextLog = { ...(hubCfg.profileLog || {}) }
+        if (this.logPolicy === 'inherit') {
+            delete nextLog[targetId]
+        } else {
+            const cleanDir = this.logDirectory.trim()
+            nextLog[targetId] = cleanDir
+                ? { mode: this.logPolicy, logMode: this.logMode, directory: cleanDir }
+                : { mode: this.logPolicy, logMode: this.logMode }
+        }
+        hubCfg.profileLog = nextLog
+
+        await this.config.save()
+        this.activeModal.close(true)
+    }
+}
