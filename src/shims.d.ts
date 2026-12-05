@@ -76,8 +76,13 @@ declare module 'tabby-core' {
         openNewTabForProfile(profile: any): Promise<any>
     }
     export class PlatformService {
+        getConfigPath?(): string | null
         pickDirectory?(): Promise<string | null>
         showMessageBox?(options: any): Promise<any>
+    }
+    export class VaultService {
+        isEnabled?(): boolean
+        isOpen?(): boolean
     }
     export class AppService {}
 }

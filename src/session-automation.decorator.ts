@@ -1,7 +1,8 @@
-import { Injectable } from '@angular/core'
+import { Injectable, Optional } from '@angular/core'
 import { Subscription } from 'rxjs'
 import { ConfigService } from 'tabby-core'
 import { BaseTerminalTabComponent, TerminalDecorator } from 'tabby-terminal'
+import { SessionPasswordStore } from './password-store'
 import { buildLogBaseName, SessionLogWriter } from './session-logger'
 import { decodePayload, getSessionHubConfig, SessionLogMode } from './types'
 
@@ -16,7 +17,10 @@ interface TabRuntimeState {
 export class SessionHubDecorator extends TerminalDecorator {
     private states = new WeakMap<BaseTerminalTabComponent<any>, TabRuntimeState>()
 
-    constructor(private config: ConfigService) {
+    constructor(
+        private config: ConfigService,
+        @Optional() private passwordStore?: SessionPasswordStore,
+    ) {
         super()
     }
 
@@ -39,7 +43,17 @@ export class SessionHubDecorator extends TerminalDecorator {
         }
 
         const hubCfg = getSessionHubConfig(this.config)
-        const profile = (tab as any).profile
+        let profile = (tab as any).profile
+        this.passwordStore?.installBridge()
+        if (this.passwordStore && !this.passwordStore.isNativeAvailable() && profile?.options && !profile.options.password) {
+            const fallbackPwd = this.passwordStore.loadFallback(profile)
+            if (fallbackPwd) {
+                const ephemeral = JSON.parse(JSON.stringify(profile))
+                ephemeral.options = { ...(ephemeral.options || {}), password: fallbackPwd }
+                ;(tab as any).profile = ephemeral
+                profile = ephemeral
+            }
+        }
         const profileId: string = profile?.id || ''
         const profileName: string = profile?.name || tab.title || 'SSH'
         const kaOverride = profileId ? hubCfg.profileKeepAlive[profileId] : undefined

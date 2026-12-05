@@ -1,8 +1,8 @@
-import { Component, Input, OnDestroy, OnInit, Optional } from '@angular/core'
+import { ChangeDetectorRef, Component, Input, OnDestroy, OnInit } from '@angular/core'
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
 import { ConfigService } from 'tabby-core'
-import { PasswordStorageService } from 'tabby-ssh'
 import { tr } from './i18n'
+import { getEndpointStorageKey, normalizeSshProfile, SessionPasswordStore } from './password-store'
 import {
     ForwardedPortConfig,
     generateId,
@@ -208,6 +208,7 @@ type EditorSection = 'connection' | 'auth' | 'ports' | 'keepalive' | 'log'
                                     [type]="showPassword ? 'text' : 'password'"
                                     class="form-control"
                                     [(ngModel)]="password"
+                                    (ngModelChange)="onPasswordInput()"
                                     [placeholder]="t('pwdPh')"
                                     autocomplete="off"
                                     spellcheck="false"
@@ -228,6 +229,7 @@ type EditorSection = 'connection' | 'auth' | 'ports' | 'keepalive' | 'log'
                                     [type]="showPassword ? 'text' : 'password'"
                                     class="form-control"
                                     [(ngModel)]="password"
+                                    (ngModelChange)="onPasswordInput()"
                                     [placeholder]="t('kbdPwdPh')"
                                     autocomplete="off"
                                     spellcheck="false"
@@ -414,6 +416,10 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
     authMode: 'password' | 'keyboardInteractive' | 'publicKey' | 'agent' = 'password'
     password = ''
     showPassword = false
+    private passwordLoaded = false
+    private passwordLoadFailed = false
+    private hasSavedPassword = false
+    private passwordDirty = false
     privateKeyPath = ''
     agentForward = false
     jumpHost = ''
@@ -438,8 +444,13 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
     constructor(
         public activeModal: NgbActiveModal,
         private config: ConfigService,
-        @Optional() private passwordStorage?: PasswordStorageService,
+        private passwordStore: SessionPasswordStore,
+        private cdr: ChangeDetectorRef,
     ) {}
+
+    onPasswordInput(): void {
+        this.passwordDirty = true
+    }
 
     t(key: string): string {
         return tr(this.lang, key)
@@ -486,12 +497,22 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
                 this.authMode = 'password'
             }
 
-            if (this.passwordStorage) {
-                try {
-                    const savedPwd = await this.passwordStorage.loadPassword(this.profile)
-                    if (savedPwd) this.password = savedPwd
-                } catch {}
+            this.passwordStore.installBridge()
+            try {
+                const { password: savedPwd, failed } = await this.passwordStore.loadPasswordStrict(this.profile)
+                this.passwordLoaded = true
+                this.passwordLoadFailed = failed
+                if (savedPwd) {
+                    this.hasSavedPassword = true
+                    if (!this.passwordDirty) {
+                        this.password = savedPwd
+                    }
+                }
+            } catch {
+                this.passwordLoaded = true
+                this.passwordLoadFailed = true
             }
+            this.cdr.detectChanges()
 
             this.forwardedPorts = (opt.forwardedPorts || []).map((pf: any) => ({
                 type: pf.type || 'Local',
@@ -522,6 +543,7 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
             }
         } else {
             this.isNew = true
+            this.passwordLoaded = true
             this.groupName = this.defaultGroupName
         }
     }
@@ -578,13 +600,21 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
             ? Number(this.protoInterval) || hubCfg.protocolKeepAliveInterval
             : hubCfg.protocolKeepAliveInterval
 
+        const oldProfileSnapshot = !this.isNew && this.profile ? normalizeSshProfile(this.profile) : null
+        const hasEffectivePassword = Boolean(this.password)
+            || (!this.isNew && !this.passwordDirty && (
+                this.hasSavedPassword
+                || this.passwordLoadFailed
+                || this.profile?.options?.auth === 'password'
+            ))
+
         const authValue = this.authMode === 'publicKey'
             ? 'publicKey'
             : this.authMode === 'agent'
                 ? 'agent'
                 : this.authMode === 'keyboardInteractive'
                     ? 'keyboardInteractive'
-                    : (this.password ? 'password' : null)
+                    : (hasEffectivePassword ? 'password' : null)
 
         const options: any = {
             ...(this.profile?.options || {}),
@@ -629,16 +659,38 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
             targetProfile = this.profile
         }
 
-        if (this.passwordStorage) {
-            try {
-                if ((this.authMode === 'password' || this.authMode === 'keyboardInteractive') && this.password) {
-                    await this.passwordStorage.savePassword(targetProfile, this.password)
-                } else {
-                    await this.passwordStorage.deletePassword(targetProfile)
+        const pwdToSave = this.password
+        this.passwordStore.installBridge()
+        try {
+            if (this.authMode === 'password' || this.authMode === 'keyboardInteractive') {
+                if (pwdToSave) {
+                    await this.passwordStore.savePassword(targetProfile, pwdToSave)
+                    const oldEp = oldProfileSnapshot ? getEndpointStorageKey(oldProfileSnapshot) : null
+                    const newEp = getEndpointStorageKey(targetProfile)
+                    if (oldProfileSnapshot && oldEp && oldEp !== newEp) {
+                        const sharedOld = (this.config.store.profiles || []).some(
+                            (p: any) => p.type === 'ssh' && p.id !== targetId && getEndpointStorageKey(p) === oldEp,
+                        )
+                        if (!sharedOld) {
+                            await this.passwordStore.deletePassword(oldProfileSnapshot, true)
+                        }
+                    }
+                } else if (!this.isNew && this.passwordLoaded && !this.passwordLoadFailed && this.passwordDirty && this.hasSavedPassword) {
+                    const ep = getEndpointStorageKey(targetProfile)
+                    const shared = ep ? (this.config.store.profiles || []).some(
+                        (p: any) => p.type === 'ssh' && p.id !== targetId && getEndpointStorageKey(p) === ep,
+                    ) : false
+                    await this.passwordStore.deletePassword(targetProfile, !shared)
                 }
-            } catch (err: any) {
-                console.warn('[Session Hub] Password vault update failed:', err?.message || 'Unknown error')
+            } else if (!this.isNew && this.hasSavedPassword) {
+                const ep = getEndpointStorageKey(targetProfile)
+                const shared = ep ? (this.config.store.profiles || []).some(
+                    (p: any) => p.type === 'ssh' && p.id !== targetId && getEndpointStorageKey(p) === ep,
+                ) : false
+                await this.passwordStore.deletePassword(targetProfile, !shared)
             }
+        } catch (err: any) {
+            console.warn('[Session Hub] Password update failed:', err?.message || 'Unknown error')
         }
         this.password = ''
 

@@ -6,6 +6,7 @@ import TabbyCoreModule, { ConfigProvider, ConfigService } from 'tabby-core'
 import { SettingsTabProvider } from 'tabby-settings'
 import { TerminalDecorator } from 'tabby-terminal'
 import { SessionImportModalComponent } from './import.modal'
+import { SessionPasswordStore } from './password-store'
 import { SessionHubDecorator } from './session-automation.decorator'
 import { SessionEditorModalComponent } from './session-editor.modal'
 import { SessionHubSettingsTabComponent, SessionHubSettingsTabProvider } from './settings.component'
@@ -37,8 +38,11 @@ export default class SessionHubModule {
         private appRef: ApplicationRef,
         private injector: EnvironmentInjector,
         private config: ConfigService,
+        private passwordStore: SessionPasswordStore,
     ) {
+        this.passwordStore.installBridge()
         this.config.ready$.pipe(take(1)).subscribe(() => {
+            this.passwordStore.installBridge()
             this.mountSidebar()
         })
     }

@@ -1,10 +1,10 @@
-import { ChangeDetectorRef, Component, HostListener, OnDestroy, OnInit, Optional } from '@angular/core'
+import { ChangeDetectorRef, Component, HostListener, OnDestroy, OnInit } from '@angular/core'
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { Subscription } from 'rxjs'
 import { ConfigService, ProfilesService } from 'tabby-core'
-import { PasswordStorageService } from 'tabby-ssh'
 import { tr } from './i18n'
 import { SessionImportModalComponent } from './import.modal'
+import { getEndpointStorageKey, SessionPasswordStore } from './password-store'
 import { SessionEditorModalComponent } from './session-editor.modal'
 import { generateId, getSessionHubConfig, HubLanguage } from './types'
 
@@ -351,7 +351,7 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
         private profilesService: ProfilesService,
         private ngbModal: NgbModal,
         private cdr: ChangeDetectorRef,
-        @Optional() private passwordStorage?: PasswordStorageService,
+        private passwordStore: SessionPasswordStore,
     ) {}
 
     t(key: string): string {
@@ -515,9 +515,20 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
 
     async connect(profile: any): Promise<void> {
         if (!this.pinned) this.hoverOpen = false
+        this.passwordStore.installBridge()
         const all = await this.profilesService.getProfiles()
-        const resolved = all.find(p => p.id === profile.id) || profile
-        await this.profilesService.openNewTabForProfile(resolved)
+        const resolved = (profile?.id ? all.find(p => p.id === profile.id) : all.find(p => p === profile)) || profile
+
+        let launchProfile = resolved
+        if (!this.passwordStore.isNativeAvailable() && !resolved?.options?.password) {
+            const fallbackPwd = this.passwordStore.loadFallback(resolved)
+            if (fallbackPwd) {
+                launchProfile = JSON.parse(JSON.stringify(resolved))
+                launchProfile.options = { ...(launchProfile.options || {}), password: fallbackPwd }
+            }
+        }
+
+        await this.profilesService.openNewTabForProfile(launchProfile)
     }
 
     async openEditor(profile: any): Promise<void> {
@@ -585,11 +596,13 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
                 delete nextLog[profile.id]
                 hubCfg.profileLog = nextLog
             }
-            if (this.passwordStorage) {
-                try {
-                    await this.passwordStorage.deletePassword(profile)
-                } catch {}
-            }
+            const ep = getEndpointStorageKey(profile)
+            const sharedEndpoint = ep
+                ? (this.config.store.profiles || []).some((p: any) => p.type === 'ssh' && getEndpointStorageKey(p) === ep)
+                : false
+            try {
+                await this.passwordStore.deletePassword(profile, !sharedEndpoint)
+            } catch {}
             await this.config.save()
             this.rebuildTree()
         }
