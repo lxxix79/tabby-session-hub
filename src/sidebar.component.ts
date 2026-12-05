@@ -1,7 +1,8 @@
-import { ChangeDetectorRef, Component, HostListener, OnDestroy, OnInit } from '@angular/core'
+import { ChangeDetectorRef, Component, HostListener, OnDestroy, OnInit, Optional } from '@angular/core'
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { Subscription } from 'rxjs'
 import { ConfigService, ProfilesService } from 'tabby-core'
+import { PasswordStorageService } from 'tabby-ssh'
 import { tr } from './i18n'
 import { SessionImportModalComponent } from './import.modal'
 import { SessionEditorModalComponent } from './session-editor.modal'
@@ -350,6 +351,7 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
         private profilesService: ProfilesService,
         private ngbModal: NgbModal,
         private cdr: ChangeDetectorRef,
+        @Optional() private passwordStorage?: PasswordStorageService,
     ) {}
 
     t(key: string): string {
@@ -547,6 +549,9 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
         const copy = JSON.parse(JSON.stringify(profile))
         copy.id = generateId('ssh:hub')
         copy.name = `${profile.name} (Copy)`
+        if (copy.options && 'password' in copy.options) {
+            delete copy.options.password
+        }
         this.config.store.profiles.push(copy)
 
         const hubCfg = getSessionHubConfig(this.config)
@@ -579,6 +584,11 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
                 const nextLog = { ...hubCfg.profileLog }
                 delete nextLog[profile.id]
                 hubCfg.profileLog = nextLog
+            }
+            if (this.passwordStorage) {
+                try {
+                    await this.passwordStorage.deletePassword(profile)
+                } catch {}
             }
             await this.config.save()
             this.rebuildTree()

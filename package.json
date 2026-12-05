@@ -1,7 +1,7 @@
 {
   "name": "tabby-session-hub",
-  "version": "2.1.0",
-  "author": "lxxix79",
+  "version": "2.1.2",
+  "author": "your-github-username",
   "license": "MIT",
   "description": "Flat left-docked SSH Session Hub for Tabby with inline port forwarding, dual-rail keep-alive, clean/raw session logging, and Xshell/MobaXterm/SecureCRT one-click import",
   "main": "dist/index.js",
@@ -12,18 +12,23 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/lxxix79/tabby-session-hub.git"
+    "url": "git+https://github.com/your-github-username/tabby-session-hub.git"
   },
   "bugs": {
-    "url": "https://github.com/lxxix79/tabby-session-hub/issues"
+    "url": "https://github.com/your-github-username/tabby-session-hub/issues"
   },
-  "homepage": "https://github.com/lxxix79/tabby-session-hub#readme",
+  "homepage": "https://github.com/your-github-username/tabby-session-hub#readme",
   "scripts": {
     "build": "webpack",
+    "sync-env": "node scripts/sync-env.js",
+    "reset-env": "node scripts/sync-env.js --reset",
+    "deploy": "npm run build && node scripts/deploy.js",
     "prepublishOnly": "npm run build"
   },
   "keywords": [
     "tabby-plugin",
+    "tabby",
+    "session-hub",
     "ssh",
     "session-manager",
     "keepalive",

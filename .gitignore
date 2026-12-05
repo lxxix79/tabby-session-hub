@@ -1,3 +1,16 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+.npmrc
+*.pem
+*.key
+
+# Sample session backups (may contain hostnames/usernames)
+*.xts
+*.xsh
+*.mxtsessions
+
 # Dependencies
 node_modules/
 package-lock.json

@@ -19,11 +19,22 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+          registry-url: 'https://registry.npmjs.org'
 
       - name: Install dependencies and build
         run: |
           npm install
+          npm run sync-env
           npm run build
+        env:
+          GITHUB_USERNAME: ${{ github.repository_owner }}
+          PLUGIN_AUTHOR: ${{ vars.PLUGIN_AUTHOR || github.repository_owner }}
+
+      - name: Publish to npm
+        if: ${{ secrets.NPM_TOKEN != '' }}
+        run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Package plugin zip
         run: |

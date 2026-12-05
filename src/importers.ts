@@ -45,15 +45,11 @@ interface ZipArchiveEntry {
     data: Uint8Array
 }
 
-/**
- * 轻量读取标准 ZIP (.xts) 归档中的文件条目
- */
 function extractZipEntries(bytes: Uint8Array): { entries: ZipArchiveEntry[]; hasEncrypted: boolean } {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
     const entries: ZipArchiveEntry[] = []
     let hasEncrypted = false
 
-    // 查找 End of Central Directory (0x06054b50)
     const minPos = Math.max(0, bytes.length - 65557)
     let eocdPos = -1
     for (let i = bytes.length - 22; i >= minPos; i--) {
@@ -101,15 +97,13 @@ function extractZipEntries(bytes: Uint8Array): { entries: ZipArchiveEntry[]; has
             if (method === 0) {
                 entries.push({ path: entryPath, data: compSlice })
             } else if (method === 8) {
-                const raw = zlib.inflateRawSync(Buffer.from(compSlice))
+                const raw = zlib.inflateRawSync(Buffer.from(compSlice), { maxOutputLength: 10 * 1024 * 1024 })
                 entries.push({
                     path: entryPath,
                     data: new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength),
                 })
             }
-        } catch {
-            // 跳过损坏或不支持压缩方式的单个条目
-        }
+        } catch {}
     }
 
     return { entries, hasEncrypted }

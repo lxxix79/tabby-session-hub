@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, Optional } from '@angular/core'
+import { Component, Input, OnDestroy, OnInit, Optional } from '@angular/core'
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
 import { ConfigService } from 'tabby-core'
 import { PasswordStorageService } from 'tabby-ssh'
@@ -154,7 +154,6 @@ type EditorSection = 'connection' | 'auth' | 'ports' | 'keepalive' | 'log'
             </div>
 
             <div class="tsh-body">
-                <!-- 1. 基础连接 -->
                 <div *ngIf="section === 'connection'">
                     <div class="tsh-card">
                         <div class="mb-3">
@@ -192,7 +191,6 @@ type EditorSection = 'connection' | 'auth' | 'ports' | 'keepalive' | 'log'
                     </div>
                 </div>
 
-                <!-- 2. 认证与跳板 -->
                 <div *ngIf="section === 'auth'">
                     <div class="tsh-card">
                         <div class="small text-muted mb-2">{{ t('authMethod') }}</div>
@@ -211,6 +209,8 @@ type EditorSection = 'connection' | 'auth' | 'ports' | 'keepalive' | 'log'
                                     class="form-control"
                                     [(ngModel)]="password"
                                     [placeholder]="t('pwdPh')"
+                                    autocomplete="off"
+                                    spellcheck="false"
                                 />
                                 <button type="button" class="btn btn-outline-secondary" (click)="showPassword = !showPassword">
                                     {{ showPassword ? t('hide') : t('show') }}
@@ -229,6 +229,8 @@ type EditorSection = 'connection' | 'auth' | 'ports' | 'keepalive' | 'log'
                                     class="form-control"
                                     [(ngModel)]="password"
                                     [placeholder]="t('kbdPwdPh')"
+                                    autocomplete="off"
+                                    spellcheck="false"
                                 />
                                 <button type="button" class="btn btn-outline-secondary" (click)="showPassword = !showPassword">
                                     {{ showPassword ? t('hide') : t('show') }}
@@ -261,7 +263,6 @@ type EditorSection = 'connection' | 'auth' | 'ports' | 'keepalive' | 'log'
                     </div>
                 </div>
 
-                <!-- 3. 端口转发 -->
                 <div *ngIf="section === 'ports'">
                     <div *ngIf="!forwardedPorts.length" class="tsh-card text-center text-muted small py-4">
                         {{ t('noPorts') }}
@@ -293,7 +294,6 @@ type EditorSection = 'connection' | 'auth' | 'ports' | 'keepalive' | 'log'
                     </button>
                 </div>
 
-                <!-- 4. 保活设置 -->
                 <div *ngIf="section === 'keepalive'">
                     <div class="tsh-card">
                         <div class="d-flex justify-content-between align-items-center mb-2">
@@ -356,7 +356,6 @@ type EditorSection = 'connection' | 'auth' | 'ports' | 'keepalive' | 'log'
                     </div>
                 </div>
 
-                <!-- 5. 会话日志 -->
                 <div *ngIf="section === 'log'">
                     <div class="tsh-card">
                         <div class="small text-muted mb-2">{{ t('sessionLogPolicy') }}</div>
@@ -398,7 +397,7 @@ type EditorSection = 'connection' | 'auth' | 'ports' | 'keepalive' | 'log'
         </div>
     `,
 })
-export class SessionEditorModalComponent implements OnInit {
+export class SessionEditorModalComponent implements OnInit, OnDestroy {
     @Input() profile: any = null
     @Input() defaultGroupName = ''
 
@@ -602,6 +601,7 @@ export class SessionEditorModalComponent implements OnInit {
             keepaliveInterval: effectiveProtoEnabled ? Math.max(5, effectiveProtoInterval) * 1000 : 0,
             keepaliveCountMax: 3,
         }
+        delete options.password
 
         if (!Array.isArray(this.config.store.profiles)) this.config.store.profiles = []
 
@@ -618,7 +618,6 @@ export class SessionEditorModalComponent implements OnInit {
             if (groupId) targetProfile.group = groupId
             this.config.store.profiles.push(targetProfile)
         } else {
-            // 原生创建的 Tabby 会话可能没有持久化 id，保存时自动补全
             if (!this.profile.id) {
                 this.profile.id = generateId('ssh:hub')
             }
@@ -630,17 +629,18 @@ export class SessionEditorModalComponent implements OnInit {
             targetProfile = this.profile
         }
 
-        if (this.passwordStorage && (this.authMode === 'password' || this.authMode === 'keyboardInteractive')) {
+        if (this.passwordStorage) {
             try {
-                if (this.password) {
+                if ((this.authMode === 'password' || this.authMode === 'keyboardInteractive') && this.password) {
                     await this.passwordStorage.savePassword(targetProfile, this.password)
                 } else {
                     await this.passwordStorage.deletePassword(targetProfile)
                 }
-            } catch (err) {
-                console.warn('[Session Hub] Password vault save warning:', err)
+            } catch (err: any) {
+                console.warn('[Session Hub] Password vault update failed:', err?.message || 'Unknown error')
             }
         }
+        this.password = ''
 
         const nextKeepAlive = { ...(hubCfg.profileKeepAlive || {}) }
         if (this.kaMode === 'inherit' && this.protoMode === 'inherit') {
@@ -670,5 +670,10 @@ export class SessionEditorModalComponent implements OnInit {
 
         await this.config.save()
         this.activeModal.close(true)
+    }
+
+    ngOnDestroy(): void {
+        this.password = ''
+        this.showPassword = false
     }
 }

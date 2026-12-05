@@ -44,7 +44,6 @@ export class SessionHubDecorator extends TerminalDecorator {
         const profileName: string = profile?.name || tab.title || 'SSH'
         const kaOverride = profileId ? hubCfg.profileKeepAlive[profileId] : undefined
 
-        // 1. 经典 SSH 协议保活
         const protoMode = kaOverride?.protocolMode || 'inherit'
         const enableProtoKa = protoMode === 'enabled'
             ? true
@@ -64,7 +63,6 @@ export class SessionHubDecorator extends TerminalDecorator {
             }
         }
 
-        // 2. 空闲自动输入保活（单会话覆盖优先，否则按全局开关且发送内容非空）
         const idleSeconds = kaOverride?.idleSeconds ?? hubCfg.idleSeconds
         const payload = kaOverride?.payload !== undefined ? kaOverride.payload : hubCfg.payload
         const resetOnOutput = kaOverride?.resetOnOutput ?? hubCfg.resetOnOutput
@@ -77,7 +75,6 @@ export class SessionHubDecorator extends TerminalDecorator {
             else enableIdleString = hubCfg.defaultEnabled
         }
 
-        // 3. 会话日志（单会话覆盖优先，否则按全局开关）
         const logOverride = profileId ? hubCfg.profileLog[profileId] : undefined
         const logDirectory = logOverride?.directory?.trim() || hubCfg.logDirectory
         const logMode: SessionLogMode = logOverride?.logMode || hubCfg.logMode
@@ -88,7 +85,6 @@ export class SessionHubDecorator extends TerminalDecorator {
         else if (logOverride?.mode === 'disabled') enableLog = false
         else enableLog = hubCfg.logDefaultEnabled
 
-        // 4. 初始化日志写入器
         if (enableLog) {
             try {
                 state.logger = new SessionLogWriter(logDirectory, logBaseName, logMode)
@@ -97,7 +93,6 @@ export class SessionHubDecorator extends TerminalDecorator {
             }
         }
 
-        // 5. 初始化空闲自动输入定时器
         let resetIdleTimer = () => {}
         if (enableIdleString && hasPayload) {
             const idleMs = Math.max(5, idleSeconds) * 1000
@@ -119,7 +114,6 @@ export class SessionHubDecorator extends TerminalDecorator {
             resetIdleTimer()
         }
 
-        // 6. 绑定远端输出（写入日志 & 重置空闲计时）
         if (state.logger || (enableIdleString && hasPayload && resetOnOutput)) {
             let currentSessionSub: Subscription | null = null
             const bindSessionOutput = (session: any) => {

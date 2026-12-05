@@ -4,8 +4,9 @@ import { SessionLogMode } from './types'
 
 export function sanitizeFilePart(input: string): string {
     return (input || 'session')
-        .replace(/[\\/:*?"<>|]/g, '_')
+        .replace(/[\x00-\x1f\\/:*?"<>|]/g, '_')
         .replace(/\s+/g, '_')
+        .replace(/^\.+/, '_')
         .slice(0, 120)
 }
 
@@ -26,12 +27,6 @@ export function buildLogBaseName(template: string, sessionName: string, now = ne
 
 type ParserState = 'NORMAL' | 'ESC' | 'CSI' | 'OSC' | 'OSC_ESC'
 
-/**
- * 干净模式流式过滤器：
- * - 去除 ANSI 颜色/光标/标题控制码
- * - 结算退格 (\b / DEL)、行内覆盖 (\r) 与删行/删字控制序列 (\x1b[K, \x1b[P)
- * - 按行输出清爽可读的纯文本
- */
 class CleanTerminalFilter {
     private state: ParserState = 'NORMAL'
     private csiParams = ''
@@ -130,10 +125,10 @@ export class SessionLogWriter {
         private mode: SessionLogMode,
     ) {
         const safeDir = directory.trim()
-        fs.mkdirSync(safeDir, { recursive: true })
+        fs.mkdirSync(safeDir, { recursive: true, mode: 0o700 })
         const fileName = baseName.toLowerCase().endsWith('.log') ? baseName : `${baseName}.log`
         this.fullPath = path.join(safeDir, fileName)
-        this.stream = fs.createWriteStream(this.fullPath, { flags: 'a', encoding: 'utf8' })
+        this.stream = fs.createWriteStream(this.fullPath, { flags: 'a', encoding: 'utf8', mode: 0o600 })
 
         if (this.mode === 'clean') {
             this.cleanFilter = new CleanTerminalFilter(chunk => {
