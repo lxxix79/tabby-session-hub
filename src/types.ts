@@ -47,6 +47,8 @@ export interface SessionHubConfig {
     logFilenameTemplate: string
     logMode: SessionLogMode
     profileLog: Record<string, ProfileLogOverride>
+    starredProfiles: string[]
+    groupProfileOrder: Record<string, string[]>
 }
 
 export interface ImportedSession {
@@ -82,6 +84,8 @@ export const DEFAULT_HUB_CONFIG: SessionHubConfig = {
     logFilenameTemplate: '{session}-{date}-{time}',
     logMode: 'clean',
     profileLog: {},
+    starredProfiles: [],
+    groupProfileOrder: {},
 }
 
 @Injectable()
@@ -91,6 +95,8 @@ export class SessionHubConfigProvider extends ConfigProvider {
             ...DEFAULT_HUB_CONFIG,
             profileKeepAlive: {},
             profileLog: {},
+            starredProfiles: [],
+            groupProfileOrder: {},
         },
     }
 }
@@ -101,6 +107,8 @@ export function getSessionHubConfig(config: ConfigService): SessionHubConfig {
             ...DEFAULT_HUB_CONFIG,
             profileKeepAlive: {},
             profileLog: {},
+            starredProfiles: [],
+            groupProfileOrder: {},
         }
     }
     const raw = config.store.sessionHub
@@ -128,6 +136,8 @@ export function getSessionHubConfig(config: ConfigService): SessionHubConfig {
     }
     if (raw.logMode !== 'clean' && raw.logMode !== 'raw') raw.logMode = DEFAULT_HUB_CONFIG.logMode
     if (!raw.profileLog || typeof raw.profileLog !== 'object') raw.profileLog = {}
+    if (!Array.isArray(raw.starredProfiles)) raw.starredProfiles = []
+    if (!raw.groupProfileOrder || typeof raw.groupProfileOrder !== 'object') raw.groupProfileOrder = {}
 
     return raw as SessionHubConfig
 }

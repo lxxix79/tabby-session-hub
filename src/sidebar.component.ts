@@ -124,17 +124,79 @@ interface GroupBucket {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 6px 6px 4px;
+            gap: 6px;
+            padding: 5px 6px;
             font-size: 11px;
             font-weight: 600;
-            opacity: 0.68;
+            opacity: 0.72;
             cursor: pointer;
             border-radius: 6px;
             user-select: none;
+            transition: background 0.12s ease, opacity 0.12s ease;
         }
         .tsh-group-hdr:hover {
             background: rgba(128,128,128,0.1);
             opacity: 1;
+        }
+        .tsh-group-hdr.editing {
+            background: rgba(74, 120, 171, 0.16);
+            opacity: 1;
+        }
+        .tsh-group-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            min-width: 0;
+            flex: 1;
+        }
+        .tsh-group-name {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .tsh-group-right {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            flex-shrink: 0;
+        }
+        .tsh-group-count {
+            min-width: 16px;
+            text-align: right;
+            opacity: 0.8;
+        }
+        .tsh-group-btn {
+            border: 1px solid transparent;
+            background: transparent;
+            color: inherit;
+            height: 20px;
+            min-width: 20px;
+            padding: 0 5px;
+            border-radius: 5px;
+            font-size: 11px;
+            line-height: 1;
+            cursor: pointer;
+            opacity: 0.72;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: background 0.12s ease, opacity 0.12s ease, border-color 0.12s ease;
+        }
+        .tsh-group-btn:hover {
+            background: rgba(128,128,128,0.2);
+            opacity: 1;
+        }
+        .tsh-group-btn.reset {
+            font-size: 10px;
+            font-weight: 600;
+            border-color: var(--bs-border-color, rgba(128,128,128,0.28));
+        }
+        .tsh-group-btn.active {
+            background: #345c88;
+            border-color: #4672a3;
+            color: #eef4fb;
+            opacity: 1;
+            font-weight: 600;
         }
         .tsh-item {
             display: flex;
@@ -143,15 +205,84 @@ interface GroupBucket {
             padding: 6px 8px;
             margin: 2px 0;
             border-radius: 7px;
+            border: 1px solid transparent;
             cursor: pointer;
             gap: 6px;
+            transition: background 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
         }
         .tsh-item:hover {
             background: rgba(128,128,128,0.14);
         }
+        .tsh-item.reordering {
+            cursor: grab;
+            border-style: dashed;
+            border-color: rgba(128,128,128,0.28);
+            background: rgba(128,128,128,0.05);
+        }
+        .tsh-item.reordering:hover {
+            background: rgba(128,128,128,0.12);
+            border-color: rgba(128,128,128,0.42);
+        }
+        .tsh-item.reordering:active {
+            cursor: grabbing;
+        }
+        .tsh-item.reordering .tsh-item-sub {
+            user-select: none;
+            cursor: grab;
+        }
+        .tsh-item.reordering:hover .tsh-badges {
+            display: flex;
+        }
+        .tsh-item.reordering:hover .tsh-actions {
+            display: none;
+        }
+        .tsh-item.dragging {
+            opacity: 0.35;
+        }
+        .tsh-item.drop-before {
+            box-shadow: 0 -2px 0 0 #4d7bb0;
+        }
+        .tsh-item.drop-after {
+            box-shadow: 0 2px 0 0 #4d7bb0;
+        }
+        .tsh-drag-handle {
+            font-size: 12px;
+            opacity: 0.58;
+            cursor: grab;
+            flex-shrink: 0;
+            line-height: 1;
+            user-select: none;
+            padding: 0 1px;
+        }
         .tsh-item-main {
             min-width: 0;
             flex: 1;
+        }
+        .tsh-item-name-row {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            min-width: 0;
+        }
+        .tsh-pinned-star {
+            border: none;
+            background: transparent;
+            padding: 0;
+            margin: 0;
+            color: #eab308;
+            font-size: 12px;
+            line-height: 1;
+            cursor: pointer;
+            flex-shrink: 0;
+            opacity: 0.92;
+            transition: transform 0.1s ease, opacity 0.12s ease;
+        }
+        .tsh-pinned-star:hover {
+            opacity: 1;
+            transform: scale(1.15);
+        }
+        .tsh-star-btn:hover {
+            color: #eab308;
         }
         .tsh-item-name {
             font-size: 12.5px;
@@ -160,6 +291,7 @@ interface GroupBucket {
             overflow: hidden;
             text-overflow: ellipsis;
             user-select: none;
+            min-width: 0;
         }
         .tsh-item-sub {
             font-size: 10.5px;
@@ -283,20 +415,79 @@ interface GroupBucket {
                 </div>
 
                 <div *ngFor="let bucket of buckets" class="mb-1">
-                    <div class="tsh-group-hdr" (click)="toggleGroup(bucket)">
-                        <span>{{ bucket.collapsed ? '▸' : '▾' }} {{ bucket.name }}</span>
-                        <span>{{ bucket.profiles.length }}</span>
+                    <div
+                        class="tsh-group-hdr"
+                        [class.editing]="editingGroupId === bucket.id"
+                        (click)="toggleGroup(bucket)"
+                    >
+                        <span class="tsh-group-label">
+                            <span>{{ bucket.collapsed ? '▸' : '▾' }}</span>
+                            <span class="tsh-group-name">{{ bucket.name }}</span>
+                        </span>
+                        <span class="tsh-group-right" (click)="$event.stopPropagation()">
+                            <ng-container *ngIf="editingGroupId === bucket.id; else groupNormalActions">
+                                <button
+                                    *ngIf="hasCustomOrder(bucket.id)"
+                                    type="button"
+                                    class="tsh-group-btn reset"
+                                    [title]="t('resetGroupOrder')"
+                                    (click)="resetGroupOrder(bucket.id)"
+                                >A-Z</button>
+                                <button
+                                    type="button"
+                                    class="tsh-group-btn active"
+                                    [title]="t('doneGroupOrder')"
+                                    (click)="stopGroupEdit()"
+                                >✓</button>
+                            </ng-container>
+                            <ng-template #groupNormalActions>
+                                <button
+                                    *ngIf="!searchText.trim() && bucket.profiles.length > 0"
+                                    type="button"
+                                    class="tsh-group-btn"
+                                    [title]="t('editGroupOrder')"
+                                    (click)="startGroupEdit(bucket)"
+                                >✎</button>
+                                <span class="tsh-group-count">{{ bucket.profiles.length }}</span>
+                            </ng-template>
+                        </span>
                     </div>
 
                     <div *ngIf="!bucket.collapsed">
                         <div
                             class="tsh-item"
-                            *ngFor="let p of bucket.profiles"
-                            (dblclick)="connect(p)"
-                            [title]="(p.options?.user || 'root') + '@' + (p.options?.host || '') + ' (' + t('dblClickConnect') + ')'"
+                            *ngFor="let p of bucket.profiles; let idx = index"
+                            [class.reordering]="editingGroupId === bucket.id"
+                            [class.dragging]="dragGroupId === bucket.id && dragIndex === idx"
+                            [class.drop-before]="dragGroupId === bucket.id && dragOverIndex === idx && dragIndex !== null && dragIndex > idx"
+                            [class.drop-after]="dragGroupId === bucket.id && dragOverIndex === idx && dragIndex !== null && dragIndex < idx"
+                            [attr.draggable]="editingGroupId === bucket.id ? 'true' : null"
+                            (dragstart)="onItemDragStart($event, bucket, idx, p)"
+                            (dragover)="onItemDragOver($event, bucket, idx, p)"
+                            (dragleave)="onItemDragLeave(bucket, idx)"
+                            (drop)="onItemDrop($event, bucket, idx, p)"
+                            (dragend)="onItemDragEnd()"
+                            (dblclick)="editingGroupId === bucket.id ? null : connect(p)"
+                            [title]="editingGroupId === bucket.id ? t('dragToReorder') : ((p.options?.user || 'root') + '@' + (p.options?.host || '') + ' (' + t('dblClickConnect') + ')')"
                         >
+                            <span
+                                *ngIf="editingGroupId === bucket.id"
+                                class="tsh-drag-handle"
+                                [title]="t('dragToReorder')"
+                            >⋮⋮</span>
+
                             <div class="tsh-item-main">
-                                <div class="tsh-item-name">{{ p.name }}</div>
+                                <div class="tsh-item-name-row">
+                                    <button
+                                        *ngIf="isStarred(p.id)"
+                                        type="button"
+                                        class="tsh-pinned-star"
+                                        [title]="t('unstarSession')"
+                                        (click)="$event.stopPropagation(); toggleStar(p)"
+                                        (dblclick)="$event.stopPropagation()"
+                                    >★</button>
+                                    <div class="tsh-item-name">{{ p.name }}</div>
+                                </div>
                                 <div
                                     class="tsh-item-sub"
                                     (dblclick)="$event.stopPropagation()"
@@ -313,6 +504,14 @@ interface GroupBucket {
                             </div>
 
                             <div class="tsh-actions">
+                                <button
+                                    *ngIf="!isStarred(p.id)"
+                                    type="button"
+                                    class="tsh-icon-btn tsh-star-btn"
+                                    [title]="t('starSession')"
+                                    (click)="$event.stopPropagation(); toggleStar(p)"
+                                    (dblclick)="$event.stopPropagation()"
+                                >☆</button>
                                 <button type="button" class="tsh-icon-btn" [title]="t('edit')" (click)="$event.stopPropagation(); openEditor(p)">✎</button>
                                 <button type="button" class="tsh-icon-btn" [title]="t('clone')" (click)="$event.stopPropagation(); cloneProfile(p)">⧉</button>
                                 <button type="button" class="tsh-icon-btn" [title]="t('delete')" (click)="$event.stopPropagation(); deleteProfile(p)">✕</button>
@@ -340,8 +539,14 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
 
     buckets: GroupBucket[] = []
     totalCount = 0
+    editingGroupId: string | null = null
+    dragGroupId: string | null = null
+    dragIndex: number | null = null
+    dragProfileId: string | null = null
+    dragOverIndex: number | null = null
 
     private expandedMap = new Set<string>()
+    private starredSet = new Set<string>()
     private hideTimer: ReturnType<typeof setTimeout> | null = null
     private resizing = false
     private configSub: Subscription | null = null
@@ -393,6 +598,9 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
     }
 
     rebuildTree(): void {
+        const hubCfg = getSessionHubConfig(this.config)
+        this.starredSet = new Set(hubCfg.starredProfiles || [])
+
         const allProfiles = (this.config.store.profiles || []).filter((p: any) => p.type === 'ssh')
         const groups = this.config.store.groups || []
         const groupMap = new Map<string, string>()
@@ -401,6 +609,10 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
         }
 
         const q = this.searchText.trim().toLowerCase()
+        if (q && this.editingGroupId) {
+            this.stopGroupEdit()
+        }
+
         const filtered = allProfiles.filter((p: any) => {
             if (!q) return true
             const gName = (p.group ? groupMap.get(p.group) : '') || ''
@@ -427,11 +639,198 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
             bucketMap.get(gId)!.profiles.push(p)
         }
 
+        for (const bucket of bucketMap.values()) {
+            const customOrder = hubCfg.groupProfileOrder?.[bucket.id]
+            bucket.profiles = this.sortBucketProfiles(bucket.profiles, customOrder)
+        }
+
         this.buckets = Array.from(bucketMap.values()).sort((a, b) => {
             if (a.id === '__ungrouped__') return 1
             if (b.id === '__ungrouped__') return -1
-            return a.name.localeCompare(b.name)
+            return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
         })
+
+        if (this.editingGroupId && !bucketMap.has(this.editingGroupId)) {
+            this.stopGroupEdit()
+        }
+    }
+
+    private compareNatural(a: any, b: any): number {
+        const nameCmp = (a?.name || '').localeCompare(b?.name || '', undefined, {
+            numeric: true,
+            sensitivity: 'base',
+        })
+        if (nameCmp !== 0) return nameCmp
+        const hostCmp = (a?.options?.host || '').localeCompare(b?.options?.host || '', undefined, {
+            numeric: true,
+            sensitivity: 'base',
+        })
+        if (hostCmp !== 0) return hostCmp
+        return (a?.id || '').localeCompare(b?.id || '')
+    }
+
+    private sortBucketProfiles(profiles: any[], customOrder?: string[]): any[] {
+        const orderMap = new Map<string, number>()
+        if (Array.isArray(customOrder)) {
+            customOrder.forEach((id, idx) => {
+                if (id && !orderMap.has(id)) orderMap.set(id, idx)
+            })
+        }
+
+        const sortPartition = (items: any[]): any[] => {
+            return items.slice().sort((a, b) => {
+                const idxA = a?.id && orderMap.has(a.id) ? orderMap.get(a.id)! : -1
+                const idxB = b?.id && orderMap.has(b.id) ? orderMap.get(b.id)! : -1
+                if (idxA >= 0 && idxB >= 0) return idxA - idxB
+                if (idxA >= 0) return -1
+                if (idxB >= 0) return 1
+                return this.compareNatural(a, b)
+            })
+        }
+
+        const starred: any[] = []
+        const unstarred: any[] = []
+        for (const p of profiles) {
+            if (this.isStarred(p?.id)) starred.push(p)
+            else unstarred.push(p)
+        }
+        return [...sortPartition(starred), ...sortPartition(unstarred)]
+    }
+
+    isStarred(profileId?: string): boolean {
+        return Boolean(profileId && this.starredSet.has(profileId))
+    }
+
+    hasCustomOrder(groupId: string): boolean {
+        const hubCfg = getSessionHubConfig(this.config)
+        const order = hubCfg.groupProfileOrder?.[groupId]
+        return Array.isArray(order) && order.length > 0
+    }
+
+    private ensureProfileId(profile: any): string {
+        if (!profile.id) {
+            profile.id = generateId('ssh:hub')
+        }
+        return profile.id
+    }
+
+    async toggleStar(profile: any): Promise<void> {
+        const id = this.ensureProfileId(profile)
+        const hubCfg = getSessionHubConfig(this.config)
+        const current = Array.isArray(hubCfg.starredProfiles) ? hubCfg.starredProfiles : []
+        if (current.includes(id)) {
+            hubCfg.starredProfiles = current.filter(item => item !== id)
+        } else {
+            hubCfg.starredProfiles = [...current, id]
+        }
+        await this.config.save()
+        this.rebuildTree()
+        this.cdr.detectChanges()
+    }
+
+    startGroupEdit(bucket: GroupBucket): void {
+        if (this.searchText.trim()) return
+        this.editingGroupId = bucket.id
+        bucket.collapsed = false
+        this.expandedMap.add(bucket.id)
+        this.resetDragState()
+        this.cdr.detectChanges()
+    }
+
+    stopGroupEdit(): void {
+        this.editingGroupId = null
+        this.resetDragState()
+        this.cdr.detectChanges()
+    }
+
+    async resetGroupOrder(groupId: string): Promise<void> {
+        const hubCfg = getSessionHubConfig(this.config)
+        if (hubCfg.groupProfileOrder && groupId in hubCfg.groupProfileOrder) {
+            const nextOrder = { ...hubCfg.groupProfileOrder }
+            delete nextOrder[groupId]
+            hubCfg.groupProfileOrder = nextOrder
+            await this.config.save()
+            this.rebuildTree()
+            this.cdr.detectChanges()
+        }
+    }
+
+    onItemDragStart(ev: DragEvent, bucket: GroupBucket, idx: number, profile: any): void {
+        if (this.editingGroupId !== bucket.id) return
+        const id = this.ensureProfileId(profile)
+        this.dragGroupId = bucket.id
+        this.dragIndex = idx
+        this.dragProfileId = id
+        ev.dataTransfer?.setData('text/plain', id)
+        if (ev.dataTransfer) ev.dataTransfer.effectAllowed = 'move'
+    }
+
+    onItemDragOver(ev: DragEvent, bucket: GroupBucket, idx: number, targetProfile: any): void {
+        if (this.editingGroupId !== bucket.id || this.dragGroupId !== bucket.id || this.dragIndex === null) {
+            return
+        }
+        if (this.isStarred(this.dragProfileId || undefined) !== this.isStarred(targetProfile?.id)) {
+            return
+        }
+        ev.preventDefault()
+        if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move'
+        this.dragOverIndex = idx
+    }
+
+    onItemDragLeave(bucket: GroupBucket, idx: number): void {
+        if (this.dragGroupId === bucket.id && this.dragOverIndex === idx) {
+            this.dragOverIndex = null
+        }
+    }
+
+    async onItemDrop(ev: DragEvent, bucket: GroupBucket, toIdx: number, targetProfile: any): Promise<void> {
+        ev.preventDefault()
+        const fromIdx = this.dragIndex
+        const sameGroup = this.editingGroupId === bucket.id && this.dragGroupId === bucket.id
+        const samePartition = this.isStarred(this.dragProfileId || undefined) === this.isStarred(targetProfile?.id)
+        this.resetDragState()
+
+        if (!sameGroup || !samePartition || fromIdx === null || fromIdx === toIdx) {
+            this.cdr.detectChanges()
+            return
+        }
+        if (fromIdx < 0 || toIdx < 0 || fromIdx >= bucket.profiles.length || toIdx >= bucket.profiles.length) {
+            this.cdr.detectChanges()
+            return
+        }
+
+        const ordered = bucket.profiles.slice()
+        const [moved] = ordered.splice(fromIdx, 1)
+        ordered.splice(toIdx, 0, moved)
+
+        const ids = ordered.map(p => this.ensureProfileId(p))
+        const hubCfg = getSessionHubConfig(this.config)
+        hubCfg.groupProfileOrder = {
+            ...(hubCfg.groupProfileOrder || {}),
+            [bucket.id]: ids,
+        }
+        await this.config.save()
+        this.rebuildTree()
+        this.cdr.detectChanges()
+    }
+
+    onItemDragEnd(): void {
+        this.resetDragState()
+        this.cdr.detectChanges()
+    }
+
+    private resetDragState(): void {
+        this.dragGroupId = null
+        this.dragIndex = null
+        this.dragProfileId = null
+        this.dragOverIndex = null
+    }
+
+    @HostListener('window:keydown.escape')
+    onWindowEscape(): void {
+        if (this.editingGroupId) {
+            this.stopGroupEdit()
+        }
     }
 
     getKeepAliveBadge(profileId: string): string {
@@ -452,8 +851,14 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
 
     toggleGroup(bucket: GroupBucket): void {
         bucket.collapsed = !bucket.collapsed
-        if (!bucket.collapsed) this.expandedMap.add(bucket.id)
-        else this.expandedMap.delete(bucket.id)
+        if (!bucket.collapsed) {
+            this.expandedMap.add(bucket.id)
+        } else {
+            this.expandedMap.delete(bucket.id)
+            if (this.editingGroupId === bucket.id) {
+                this.stopGroupEdit()
+            }
+        }
     }
 
     async togglePin(): Promise<void> {
@@ -475,7 +880,7 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
     }
 
     onPanelLeave(): void {
-        if (this.pinned || this.resizing) return
+        if (this.pinned || this.resizing || this.dragGroupId !== null) return
         if (this.hideTimer) clearTimeout(this.hideTimer)
         this.hideTimer = setTimeout(() => {
             this.hoverOpen = false
@@ -595,6 +1000,26 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
                 const nextLog = { ...hubCfg.profileLog }
                 delete nextLog[profile.id]
                 hubCfg.profileLog = nextLog
+
+                if (Array.isArray(hubCfg.starredProfiles) && hubCfg.starredProfiles.includes(profile.id)) {
+                    hubCfg.starredProfiles = hubCfg.starredProfiles.filter(id => id !== profile.id)
+                }
+                if (hubCfg.groupProfileOrder) {
+                    let orderChanged = false
+                    const nextOrders: Record<string, string[]> = {}
+                    for (const [gid, ids] of Object.entries(hubCfg.groupProfileOrder)) {
+                        if (Array.isArray(ids) && ids.includes(profile.id)) {
+                            const filteredIds = ids.filter(id => id !== profile.id)
+                            if (filteredIds.length > 0) nextOrders[gid] = filteredIds
+                            orderChanged = true
+                        } else if (Array.isArray(ids)) {
+                            nextOrders[gid] = ids
+                        }
+                    }
+                    if (orderChanged) {
+                        hubCfg.groupProfileOrder = nextOrders
+                    }
+                }
             }
             const ep = getEndpointStorageKey(profile)
             const sharedEndpoint = ep
