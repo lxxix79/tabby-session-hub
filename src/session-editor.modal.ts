@@ -277,13 +277,29 @@ interface EditableLoginScript extends LoginScriptConfig {
                     </div>
 
                     <div class="tsh-card">
-                        <label class="form-label small text-muted">{{ t('jumpHostLabel') }}</label>
-                        <select class="form-select" [(ngModel)]="jumpHost">
-                            <option value="">{{ t('directConnect') }}</option>
-                            <option *ngFor="let p of otherSshProfiles" [value]="p.id">
-                                {{ p.name }} ({{ p.options?.host }})
-                            </option>
-                        </select>
+                        <div class="mb-3">
+                            <label class="form-label small text-muted">{{ t('jumpHostLabel') }}</label>
+                            <select class="form-select" [(ngModel)]="jumpHost">
+                                <option value="">{{ t('directConnect') }}</option>
+                                <option *ngFor="let p of otherSshProfiles" [value]="p.id">
+                                    {{ p.name }} ({{ p.options?.host }})
+                                </option>
+                            </select>
+                        </div>
+
+                        <div class="tsh-grid-2">
+                            <div>
+                                <label class="form-label small text-muted">{{ t('socksProxyHostLabel') }}</label>
+                                <input type="text" class="form-control font-monospace" [(ngModel)]="socksProxyHost" placeholder="127.0.0.1" autocomplete="off" spellcheck="false" />
+                            </div>
+                            <div>
+                                <label class="form-label small text-muted">{{ t('socksProxyPortLabel') }}</label>
+                                <input type="number" class="form-control font-monospace" [(ngModel)]="socksProxyPort" min="1" max="65535" placeholder="29000" />
+                            </div>
+                        </div>
+                        <div class="text-muted mt-2" style="font-size:11px;">
+                            {{ t('socksProxyTip') }}
+                        </div>
                     </div>
                 </div>
 
@@ -496,6 +512,8 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
     privateKeyPath = ''
     agentForward = false
     jumpHost = ''
+    socksProxyHost = ''
+    socksProxyPort: number | null = null
 
     forwardedPorts: ForwardedPortConfig[] = []
     loginScripts: EditableLoginScript[] = []
@@ -558,6 +576,8 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
             this.port = opt.port || 22
             this.user = opt.user || ''
             this.jumpHost = opt.jumpHost || ''
+            this.socksProxyHost = opt.socksProxyHost || ''
+            this.socksProxyPort = opt.socksProxyPort ? Number(opt.socksProxyPort) : null
             this.agentForward = Boolean(opt.agentForward)
 
             if (opt.auth === 'publicKey' || (Array.isArray(opt.privateKeys) && opt.privateKeys.length > 0)) {
@@ -728,6 +748,9 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
                 optional: Boolean(sc.optional),
             }))
 
+        const cleanSocksHost = this.socksProxyHost.trim()
+        const cleanSocksPort = this.socksProxyPort ? Number(this.socksProxyPort) : null
+
         const options: any = {
             ...(this.profile?.options || {}),
             host: cleanHost,
@@ -743,6 +766,17 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
             scripts: cleanScripts,
             keepaliveInterval: effectiveProtoEnabled ? Math.max(5, effectiveProtoInterval) * 1000 : 0,
             keepaliveCountMax: 3,
+        }
+        if (cleanSocksHost) {
+            options.socksProxyHost = cleanSocksHost
+            if (cleanSocksPort && cleanSocksPort >= 1 && cleanSocksPort <= 65535) {
+                options.socksProxyPort = cleanSocksPort
+            } else {
+                delete options.socksProxyPort
+            }
+        } else {
+            delete options.socksProxyHost
+            delete options.socksProxyPort
         }
         delete options.password
 

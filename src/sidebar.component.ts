@@ -362,6 +362,10 @@ interface GroupTreeNode {
             background: rgba(168,85,247,0.18);
             color: #c084fc;
         }
+        .tsh-badge.socks {
+            background: rgba(14,165,233,0.18);
+            color: #38bdf8;
+        }
         .tsh-badge.log {
             background: rgba(245,158,11,0.18);
             color: #fbbf24;
@@ -569,6 +573,7 @@ interface GroupTreeNode {
                                     <span class="tsh-badge" *ngIf="getKeepAliveBadge(p.id) as ka">{{ ka }}</span>
                                     <span class="tsh-badge log" *ngIf="getLogMode(p.id) === 'enabled'">LOG</span>
                                     <span class="tsh-badge log-off" *ngIf="getLogMode(p.id) === 'disabled'">NO LOG</span>
+                                    <span class="tsh-badge socks" *ngIf="p.options?.socksProxyHost">SOCKS</span>
                                     <span class="tsh-badge scr" *ngIf="p.options?.scripts?.length">
                                         SCR {{ p.options.scripts.length }}
                                     </span>
