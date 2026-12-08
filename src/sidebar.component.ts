@@ -6,13 +6,18 @@ import { tr } from './i18n'
 import { SessionImportModalComponent } from './import.modal'
 import { getEndpointStorageKey, SessionPasswordStore } from './password-store'
 import { SessionEditorModalComponent } from './session-editor.modal'
-import { generateId, getSessionHubConfig, HubLanguage } from './types'
+import { generateId, getSessionHubConfig, HubLanguage, normalizeGroupPath, splitGroupPath } from './types'
 
-interface GroupBucket {
-    id: string
+interface GroupTreeNode {
+    key: string
     name: string
+    fullPath: string
+    groupId: string | null
+    depth: number
     collapsed: boolean
     profiles: any[]
+    children: GroupTreeNode[]
+    totalCount: number
 }
 
 @Component({
@@ -119,6 +124,11 @@ interface GroupBucket {
             flex: 1;
             overflow-y: auto;
             padding: 0 6px 10px;
+        }
+        .tsh-nested-branch {
+            margin-left: 11px;
+            padding-left: 7px;
+            border-left: 1px solid var(--bs-border-color, rgba(128,128,128,0.22));
         }
         .tsh-group-hdr {
             display: flex;
@@ -409,116 +419,127 @@ interface GroupBucket {
             </div>
 
             <div class="tsh-tree">
-                <div *ngIf="!buckets.length" class="text-center text-muted small py-4 px-2">
+                <div *ngIf="!treeNodes.length" class="text-center text-muted small py-4 px-2">
                     {{ t('emptyHint1') }}<br />
                     <strong>＋</strong> {{ t('emptyHint2') }} <strong>⤓</strong> {{ t('emptyHint3') }}
                 </div>
 
-                <div *ngFor="let bucket of buckets" class="mb-1">
-                    <div
-                        class="tsh-group-hdr"
-                        [class.editing]="editingGroupId === bucket.id"
-                        (click)="toggleGroup(bucket)"
-                    >
-                        <span class="tsh-group-label">
-                            <span>{{ bucket.collapsed ? '▸' : '▾' }}</span>
-                            <span class="tsh-group-name">{{ bucket.name }}</span>
-                        </span>
-                        <span class="tsh-group-right" (click)="$event.stopPropagation()">
-                            <ng-container *ngIf="editingGroupId === bucket.id; else groupNormalActions">
-                                <button
-                                    *ngIf="hasCustomOrder(bucket.id)"
-                                    type="button"
-                                    class="tsh-group-btn reset"
-                                    [title]="t('resetGroupOrder')"
-                                    (click)="resetGroupOrder(bucket.id)"
-                                >A-Z</button>
-                                <button
-                                    type="button"
-                                    class="tsh-group-btn active"
-                                    [title]="t('doneGroupOrder')"
-                                    (click)="stopGroupEdit()"
-                                >✓</button>
-                            </ng-container>
-                            <ng-template #groupNormalActions>
-                                <button
-                                    *ngIf="!searchText.trim() && bucket.profiles.length > 0"
-                                    type="button"
-                                    class="tsh-group-btn"
-                                    [title]="t('editGroupOrder')"
-                                    (click)="startGroupEdit(bucket)"
-                                >✎</button>
-                                <span class="tsh-group-count">{{ bucket.profiles.length }}</span>
-                            </ng-template>
-                        </span>
-                    </div>
+                <ng-container *ngFor="let node of treeNodes">
+                    <ng-container *ngTemplateOutlet="groupNodeTpl; context: { $implicit: node }"></ng-container>
+                </ng-container>
 
-                    <div *ngIf="!bucket.collapsed">
+                <ng-template #groupNodeTpl let-node>
+                    <div class="mb-1">
                         <div
-                            class="tsh-item"
-                            *ngFor="let p of bucket.profiles; let idx = index"
-                            [class.reordering]="editingGroupId === bucket.id"
-                            [class.dragging]="dragGroupId === bucket.id && dragIndex === idx"
-                            [class.drop-before]="dragGroupId === bucket.id && dragOverIndex === idx && dragIndex !== null && dragIndex > idx"
-                            [class.drop-after]="dragGroupId === bucket.id && dragOverIndex === idx && dragIndex !== null && dragIndex < idx"
-                            [attr.draggable]="editingGroupId === bucket.id ? 'true' : null"
-                            (dragstart)="onItemDragStart($event, bucket, idx, p)"
-                            (dragover)="onItemDragOver($event, bucket, idx, p)"
-                            (dragleave)="onItemDragLeave(bucket, idx)"
-                            (drop)="onItemDrop($event, bucket, idx, p)"
-                            (dragend)="onItemDragEnd()"
-                            (dblclick)="editingGroupId === bucket.id ? null : connect(p)"
-                            [title]="editingGroupId === bucket.id ? t('dragToReorder') : ((p.options?.user || 'root') + '@' + (p.options?.host || '') + ' (' + t('dblClickConnect') + ')')"
+                            class="tsh-group-hdr"
+                            [class.editing]="node.groupId && editingGroupId === node.groupId"
+                            [title]="node.fullPath || node.name"
+                            (click)="toggleGroup(node)"
                         >
-                            <span
-                                *ngIf="editingGroupId === bucket.id"
-                                class="tsh-drag-handle"
-                                [title]="t('dragToReorder')"
-                            >⋮⋮</span>
-
-                            <div class="tsh-item-main">
-                                <div class="tsh-item-name-row">
+                            <span class="tsh-group-label">
+                                <span>{{ node.collapsed ? '▸' : '▾' }}</span>
+                                <span class="tsh-group-name">{{ node.name }}</span>
+                            </span>
+                            <span class="tsh-group-right" (click)="$event.stopPropagation()">
+                                <ng-container *ngIf="node.groupId && editingGroupId === node.groupId; else groupNormalActions">
                                     <button
-                                        *ngIf="isStarred(p.id)"
+                                        *ngIf="hasCustomOrder(node.groupId)"
                                         type="button"
-                                        class="tsh-pinned-star"
-                                        [title]="t('unstarSession')"
+                                        class="tsh-group-btn reset"
+                                        [title]="t('resetGroupOrder')"
+                                        (click)="resetGroupOrder(node.groupId)"
+                                    >A-Z</button>
+                                    <button
+                                        type="button"
+                                        class="tsh-group-btn active"
+                                        [title]="t('doneGroupOrder')"
+                                        (click)="stopGroupEdit()"
+                                    >✓</button>
+                                </ng-container>
+                                <ng-template #groupNormalActions>
+                                    <button
+                                        *ngIf="!searchText.trim() && node.groupId && node.profiles.length > 0"
+                                        type="button"
+                                        class="tsh-group-btn"
+                                        [title]="t('editGroupOrder')"
+                                        (click)="startGroupEdit(node)"
+                                    >✎</button>
+                                    <span class="tsh-group-count">{{ node.totalCount }}</span>
+                                </ng-template>
+                            </span>
+                        </div>
+
+                        <div *ngIf="!node.collapsed" [class.tsh-nested-branch]="node.depth > 0 || node.children.length > 0">
+                            <ng-container *ngFor="let child of node.children">
+                                <ng-container *ngTemplateOutlet="groupNodeTpl; context: { $implicit: child }"></ng-container>
+                            </ng-container>
+
+                            <div
+                                class="tsh-item"
+                                *ngFor="let p of node.profiles; let idx = index"
+                                [class.reordering]="node.groupId && editingGroupId === node.groupId"
+                                [class.dragging]="node.groupId && dragGroupId === node.groupId && dragIndex === idx"
+                                [class.drop-before]="node.groupId && dragGroupId === node.groupId && dragOverIndex === idx && dragIndex !== null && dragIndex > idx"
+                                [class.drop-after]="node.groupId && dragGroupId === node.groupId && dragOverIndex === idx && dragIndex !== null && dragIndex < idx"
+                                [attr.draggable]="node.groupId && editingGroupId === node.groupId ? 'true' : null"
+                                (dragstart)="onItemDragStart($event, node, idx, p)"
+                                (dragover)="onItemDragOver($event, node, idx, p)"
+                                (dragleave)="onItemDragLeave(node, idx)"
+                                (drop)="onItemDrop($event, node, idx, p)"
+                                (dragend)="onItemDragEnd()"
+                                (dblclick)="node.groupId && editingGroupId === node.groupId ? null : connect(p)"
+                                [title]="node.groupId && editingGroupId === node.groupId ? t('dragToReorder') : ((p.options?.user || 'root') + '@' + (p.options?.host || '') + ' (' + t('dblClickConnect') + ')')"
+                            >
+                                <span
+                                    *ngIf="node.groupId && editingGroupId === node.groupId"
+                                    class="tsh-drag-handle"
+                                    [title]="t('dragToReorder')"
+                                >⋮⋮</span>
+
+                                <div class="tsh-item-main">
+                                    <div class="tsh-item-name-row">
+                                        <button
+                                            *ngIf="isStarred(p.id)"
+                                            type="button"
+                                            class="tsh-pinned-star"
+                                            [title]="t('unstarSession')"
+                                            (click)="$event.stopPropagation(); toggleStar(p)"
+                                            (dblclick)="$event.stopPropagation()"
+                                        >★</button>
+                                        <div class="tsh-item-name">{{ p.name }}</div>
+                                    </div>
+                                    <div
+                                        class="tsh-item-sub"
+                                        (dblclick)="$event.stopPropagation()"
+                                    >{{ p.options?.user || 'root' }}@{{ p.options?.host }}</div>
+                                </div>
+
+                                <div class="tsh-badges">
+                                    <span class="tsh-badge" *ngIf="getKeepAliveBadge(p.id) as ka">{{ ka }}</span>
+                                    <span class="tsh-badge log" *ngIf="getLogMode(p.id) === 'enabled'">LOG</span>
+                                    <span class="tsh-badge log-off" *ngIf="getLogMode(p.id) === 'disabled'">NO LOG</span>
+                                    <span class="tsh-badge pf" *ngIf="p.options?.forwardedPorts?.length">
+                                        PF {{ p.options.forwardedPorts.length }}
+                                    </span>
+                                </div>
+
+                                <div class="tsh-actions">
+                                    <button
+                                        *ngIf="!isStarred(p.id)"
+                                        type="button"
+                                        class="tsh-icon-btn tsh-star-btn"
+                                        [title]="t('starSession')"
                                         (click)="$event.stopPropagation(); toggleStar(p)"
                                         (dblclick)="$event.stopPropagation()"
-                                    >★</button>
-                                    <div class="tsh-item-name">{{ p.name }}</div>
+                                    >☆</button>
+                                    <button type="button" class="tsh-icon-btn" [title]="t('edit')" (click)="$event.stopPropagation(); openEditor(p)">✎</button>
+                                    <button type="button" class="tsh-icon-btn" [title]="t('clone')" (click)="$event.stopPropagation(); cloneProfile(p)">⧉</button>
+                                    <button type="button" class="tsh-icon-btn" [title]="t('delete')" (click)="$event.stopPropagation(); deleteProfile(p)">✕</button>
                                 </div>
-                                <div
-                                    class="tsh-item-sub"
-                                    (dblclick)="$event.stopPropagation()"
-                                >{{ p.options?.user || 'root' }}@{{ p.options?.host }}</div>
-                            </div>
-
-                            <div class="tsh-badges">
-                                <span class="tsh-badge" *ngIf="getKeepAliveBadge(p.id) as ka">{{ ka }}</span>
-                                <span class="tsh-badge log" *ngIf="getLogMode(p.id) === 'enabled'">LOG</span>
-                                <span class="tsh-badge log-off" *ngIf="getLogMode(p.id) === 'disabled'">NO LOG</span>
-                                <span class="tsh-badge pf" *ngIf="p.options?.forwardedPorts?.length">
-                                    PF {{ p.options.forwardedPorts.length }}
-                                </span>
-                            </div>
-
-                            <div class="tsh-actions">
-                                <button
-                                    *ngIf="!isStarred(p.id)"
-                                    type="button"
-                                    class="tsh-icon-btn tsh-star-btn"
-                                    [title]="t('starSession')"
-                                    (click)="$event.stopPropagation(); toggleStar(p)"
-                                    (dblclick)="$event.stopPropagation()"
-                                >☆</button>
-                                <button type="button" class="tsh-icon-btn" [title]="t('edit')" (click)="$event.stopPropagation(); openEditor(p)">✎</button>
-                                <button type="button" class="tsh-icon-btn" [title]="t('clone')" (click)="$event.stopPropagation(); cloneProfile(p)">⧉</button>
-                                <button type="button" class="tsh-icon-btn" [title]="t('delete')" (click)="$event.stopPropagation(); deleteProfile(p)">✕</button>
                             </div>
                         </div>
                     </div>
-                </div>
+                </ng-template>
             </div>
 
             <div class="tsh-footer">
@@ -537,7 +558,7 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
     width = 250
     searchText = ''
 
-    buckets: GroupBucket[] = []
+    treeNodes: GroupTreeNode[] = []
     totalCount = 0
     editingGroupId: string | null = null
     dragGroupId: string | null = null
@@ -605,7 +626,10 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
         const groups = this.config.store.groups || []
         const groupMap = new Map<string, string>()
         for (const g of groups) {
-            if (g?.id) groupMap.set(g.id, g.name || this.t('unnamedGroup'))
+            if (g?.id) {
+                const normalized = normalizeGroupPath(g.name || '')
+                groupMap.set(g.id, normalized || g.name || this.t('unnamedGroup'))
+            }
         }
 
         const q = this.searchText.trim().toLowerCase()
@@ -623,34 +647,107 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
         })
 
         this.totalCount = allProfiles.length
-        const bucketMap = new Map<string, GroupBucket>()
+
+        const rootNodesMap = new Map<string, GroupTreeNode>()
+        const allGroupIdsPresent = new Set<string>()
+        let ungroupedNode: GroupTreeNode | null = null
 
         for (const p of filtered) {
-            const gId = p.group && groupMap.has(p.group) ? p.group : '__ungrouped__'
-            const gName = gId === '__ungrouped__' ? this.t('ungrouped') : (groupMap.get(gId) || this.t('ungrouped'))
-            if (!bucketMap.has(gId)) {
-                bucketMap.set(gId, {
-                    id: gId,
-                    name: gName,
-                    collapsed: q ? false : !this.expandedMap.has(gId),
-                    profiles: [],
-                })
+            const rawGId = p.group && groupMap.has(p.group) ? p.group : '__ungrouped__'
+            if (rawGId === '__ungrouped__') {
+                if (!ungroupedNode) {
+                    ungroupedNode = {
+                        key: '__ungrouped__',
+                        name: this.t('ungrouped'),
+                        fullPath: this.t('ungrouped'),
+                        groupId: '__ungrouped__',
+                        depth: 0,
+                        collapsed: q ? false : !this.expandedMap.has('__ungrouped__'),
+                        profiles: [],
+                        children: [],
+                        totalCount: 0,
+                    }
+                }
+                ungroupedNode.profiles.push(p)
+                allGroupIdsPresent.add('__ungrouped__')
+                continue
             }
-            bucketMap.get(gId)!.profiles.push(p)
+
+            const fullGroupName = groupMap.get(rawGId) || this.t('unnamedGroup')
+            const segments = splitGroupPath(fullGroupName)
+            const pathParts = segments.length > 0 ? segments : [fullGroupName]
+
+            let currentMap = rootNodesMap
+            let parentKey = 'path:'
+            let parentPath = ''
+            let leafNode: GroupTreeNode | null = null
+
+            for (let depth = 0; depth < pathParts.length; depth++) {
+                const seg = pathParts[depth]
+                const segLower = seg.toLowerCase()
+                const nodeKey = `${parentKey}/${segLower}`
+                const nodeFullPath = parentPath ? `${parentPath} / ${seg}` : seg
+
+                let node = currentMap.get(segLower)
+                if (!node) {
+                    node = {
+                        key: nodeKey,
+                        name: seg,
+                        fullPath: nodeFullPath,
+                        groupId: null,
+                        depth,
+                        collapsed: q ? false : !this.expandedMap.has(nodeKey),
+                        profiles: [],
+                        children: [],
+                        totalCount: 0,
+                    }
+                    currentMap.set(segLower, node)
+                }
+
+                if (depth === pathParts.length - 1) {
+                    leafNode = node
+                } else {
+                    const childMap = ((node as any).__childMap ||= new Map<string, GroupTreeNode>())
+                    currentMap = childMap
+                    parentKey = nodeKey
+                    parentPath = nodeFullPath
+                }
+            }
+
+            if (leafNode) {
+                if (!leafNode.groupId) {
+                    leafNode.groupId = rawGId
+                }
+                allGroupIdsPresent.add(leafNode.groupId)
+                leafNode.profiles.push(p)
+            }
         }
 
-        for (const bucket of bucketMap.values()) {
-            const customOrder = hubCfg.groupProfileOrder?.[bucket.id]
-            bucket.profiles = this.sortBucketProfiles(bucket.profiles, customOrder)
+        const finalizeNode = (node: GroupTreeNode): GroupTreeNode => {
+            const childMap: Map<string, GroupTreeNode> | undefined = (node as any).__childMap
+            if (childMap) {
+                node.children = Array.from(childMap.values())
+                    .map(child => finalizeNode(child))
+                    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+                delete (node as any).__childMap
+            }
+            const customOrder = node.groupId ? hubCfg.groupProfileOrder?.[node.groupId] : undefined
+            node.profiles = this.sortBucketProfiles(node.profiles, customOrder)
+            node.totalCount = node.profiles.length + node.children.reduce((acc, c) => acc + c.totalCount, 0)
+            return node
         }
 
-        this.buckets = Array.from(bucketMap.values()).sort((a, b) => {
-            if (a.id === '__ungrouped__') return 1
-            if (b.id === '__ungrouped__') return -1
-            return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
-        })
+        const roots = Array.from(rootNodesMap.values())
+            .map(node => finalizeNode(node))
+            .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
 
-        if (this.editingGroupId && !bucketMap.has(this.editingGroupId)) {
+        if (ungroupedNode) {
+            roots.push(finalizeNode(ungroupedNode))
+        }
+
+        this.treeNodes = roots
+
+        if (this.editingGroupId && !allGroupIdsPresent.has(this.editingGroupId)) {
             this.stopGroupEdit()
         }
     }
@@ -728,11 +825,11 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
         this.cdr.detectChanges()
     }
 
-    startGroupEdit(bucket: GroupBucket): void {
-        if (this.searchText.trim()) return
-        this.editingGroupId = bucket.id
-        bucket.collapsed = false
-        this.expandedMap.add(bucket.id)
+    startGroupEdit(node: GroupTreeNode): void {
+        if (this.searchText.trim() || !node.groupId) return
+        this.editingGroupId = node.groupId
+        node.collapsed = false
+        this.expandedMap.add(node.key)
         this.resetDragState()
         this.cdr.detectChanges()
     }
@@ -755,18 +852,18 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
         }
     }
 
-    onItemDragStart(ev: DragEvent, bucket: GroupBucket, idx: number, profile: any): void {
-        if (this.editingGroupId !== bucket.id) return
+    onItemDragStart(ev: DragEvent, node: GroupTreeNode, idx: number, profile: any): void {
+        if (!node.groupId || this.editingGroupId !== node.groupId) return
         const id = this.ensureProfileId(profile)
-        this.dragGroupId = bucket.id
+        this.dragGroupId = node.groupId
         this.dragIndex = idx
         this.dragProfileId = id
         ev.dataTransfer?.setData('text/plain', id)
         if (ev.dataTransfer) ev.dataTransfer.effectAllowed = 'move'
     }
 
-    onItemDragOver(ev: DragEvent, bucket: GroupBucket, idx: number, targetProfile: any): void {
-        if (this.editingGroupId !== bucket.id || this.dragGroupId !== bucket.id || this.dragIndex === null) {
+    onItemDragOver(ev: DragEvent, node: GroupTreeNode, idx: number, targetProfile: any): void {
+        if (!node.groupId || this.editingGroupId !== node.groupId || this.dragGroupId !== node.groupId || this.dragIndex === null) {
             return
         }
         if (this.isStarred(this.dragProfileId || undefined) !== this.isStarred(targetProfile?.id)) {
@@ -777,29 +874,29 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
         this.dragOverIndex = idx
     }
 
-    onItemDragLeave(bucket: GroupBucket, idx: number): void {
-        if (this.dragGroupId === bucket.id && this.dragOverIndex === idx) {
+    onItemDragLeave(node: GroupTreeNode, idx: number): void {
+        if (node.groupId && this.dragGroupId === node.groupId && this.dragOverIndex === idx) {
             this.dragOverIndex = null
         }
     }
 
-    async onItemDrop(ev: DragEvent, bucket: GroupBucket, toIdx: number, targetProfile: any): Promise<void> {
+    async onItemDrop(ev: DragEvent, node: GroupTreeNode, toIdx: number, targetProfile: any): Promise<void> {
         ev.preventDefault()
         const fromIdx = this.dragIndex
-        const sameGroup = this.editingGroupId === bucket.id && this.dragGroupId === bucket.id
+        const sameGroup = Boolean(node.groupId && this.editingGroupId === node.groupId && this.dragGroupId === node.groupId)
         const samePartition = this.isStarred(this.dragProfileId || undefined) === this.isStarred(targetProfile?.id)
         this.resetDragState()
 
-        if (!sameGroup || !samePartition || fromIdx === null || fromIdx === toIdx) {
+        if (!sameGroup || !node.groupId || !samePartition || fromIdx === null || fromIdx === toIdx) {
             this.cdr.detectChanges()
             return
         }
-        if (fromIdx < 0 || toIdx < 0 || fromIdx >= bucket.profiles.length || toIdx >= bucket.profiles.length) {
+        if (fromIdx < 0 || toIdx < 0 || fromIdx >= node.profiles.length || toIdx >= node.profiles.length) {
             this.cdr.detectChanges()
             return
         }
 
-        const ordered = bucket.profiles.slice()
+        const ordered = node.profiles.slice()
         const [moved] = ordered.splice(fromIdx, 1)
         ordered.splice(toIdx, 0, moved)
 
@@ -807,7 +904,7 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
         const hubCfg = getSessionHubConfig(this.config)
         hubCfg.groupProfileOrder = {
             ...(hubCfg.groupProfileOrder || {}),
-            [bucket.id]: ids,
+            [node.groupId]: ids,
         }
         await this.config.save()
         this.rebuildTree()
@@ -849,13 +946,13 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
         return hubCfg.profileLog[profileId]?.mode || ''
     }
 
-    toggleGroup(bucket: GroupBucket): void {
-        bucket.collapsed = !bucket.collapsed
-        if (!bucket.collapsed) {
-            this.expandedMap.add(bucket.id)
+    toggleGroup(node: GroupTreeNode): void {
+        node.collapsed = !node.collapsed
+        if (!node.collapsed) {
+            this.expandedMap.add(node.key)
         } else {
-            this.expandedMap.delete(bucket.id)
-            if (this.editingGroupId === bucket.id) {
+            this.expandedMap.delete(node.key)
+            if (node.groupId && this.editingGroupId === node.groupId) {
                 this.stopGroupEdit()
             }
         }

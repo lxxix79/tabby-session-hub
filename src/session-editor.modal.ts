@@ -8,6 +8,7 @@ import {
     generateId,
     getSessionHubConfig,
     HubLanguage,
+    normalizeGroupPath,
     OverrideMode,
     SessionLogMode,
 } from './types'
@@ -564,10 +565,10 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
     }
 
     private ensureGroupId(name: string): string | undefined {
-        const clean = name.trim()
+        const clean = normalizeGroupPath(name)
         if (!clean) return undefined
         if (!Array.isArray(this.config.store.groups)) this.config.store.groups = []
-        const existing = this.config.store.groups.find((g: any) => g.name === clean)
+        const existing = this.config.store.groups.find((g: any) => normalizeGroupPath(g.name || '') === clean)
         if (existing) return existing.id
         const newGroup = { id: generateId('group'), name: clean }
         this.config.store.groups.push(newGroup)

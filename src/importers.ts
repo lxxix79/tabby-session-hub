@@ -1,5 +1,5 @@
 import * as zlib from 'zlib'
-import { ForwardedPortConfig, ImportedSession } from './types'
+import { ForwardedPortConfig, ImportedSession, normalizeGroupPath } from './types'
 
 export type ImportSourceType = 'auto' | 'xshell' | 'mobaxterm' | 'securecrt'
 
@@ -19,20 +19,27 @@ function decodeBytes(bytes: Uint8Array): string {
     return new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, '')
 }
 
+function stripLeadingSessionsSegment(dirs: string[]): string[] {
+    const clean = dirs.map(d => d.trim()).filter(Boolean)
+    const sessionsIdx = clean.findIndex(d => d.toLowerCase() === 'sessions')
+    if (sessionsIdx >= 0) {
+        return clean.slice(sessionsIdx + 1)
+    }
+    return clean
+}
+
 function extractGroupFromRelativePath(relPath: string): string {
     if (!relPath) return ''
     const parts = relPath.replace(/\\/g, '/').split('/').filter(Boolean)
     if (parts.length <= 2) return ''
-    return parts.slice(1, -1).join(' / ')
+    const dirs = stripLeadingSessionsSegment(parts.slice(1, -1))
+    return dirs.join(' / ')
 }
 
 function extractGroupFromArchivePath(entryPath: string): string {
     const parts = entryPath.replace(/\\/g, '/').split('/').filter(Boolean)
     if (parts.length <= 1) return ''
-    const dirs = parts.slice(0, -1)
-    if (dirs[0]?.toLowerCase() === 'sessions') {
-        dirs.shift()
-    }
+    const dirs = stripLeadingSessionsSegment(parts.slice(0, -1))
     return dirs.join(' / ')
 }
 
@@ -198,7 +205,7 @@ function parseMobaXtermFile(text: string): ImportedSession[] {
 
     for (const [sectionName, entries] of Object.entries(ini)) {
         if (!sectionName.toLowerCase().startsWith('bookmarks')) continue
-        const rawGroup = (entries['SubRep'] || '').replace(/\\/g, ' / ').trim()
+        const rawGroup = normalizeGroupPath(entries['SubRep'] || '')
 
         for (const [key, val] of Object.entries(entries)) {
             if (key === 'SubRep' || key === 'ImgNum') continue

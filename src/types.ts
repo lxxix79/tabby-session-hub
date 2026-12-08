@@ -146,6 +146,18 @@ export function generateId(prefix: string): string {
     return `${prefix}:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
+export function splitGroupPath(raw: string): string[] {
+    return (raw || '')
+        .replace(/\\/g, '/')
+        .split('/')
+        .map(part => part.trim())
+        .filter(Boolean)
+}
+
+export function normalizeGroupPath(raw: string): string {
+    return splitGroupPath(raw).join(' / ')
+}
+
 export function decodePayload(raw: string): string {
     return (raw || '')
         .replace(/\\r/g, '\r')

@@ -3,7 +3,7 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
 import { ConfigService } from 'tabby-core'
 import { tr } from './i18n'
 import { ImportSourceType, parseImportedFiles } from './importers'
-import { generateId, getSessionHubConfig, HubLanguage, ImportedSession } from './types'
+import { generateId, getSessionHubConfig, HubLanguage, ImportedSession, normalizeGroupPath } from './types'
 
 @Component({
     selector: 'tsh-import-modal',
@@ -201,10 +201,10 @@ export class SessionImportModalComponent implements OnInit {
     }
 
     private ensureGroupId(name: string): string | undefined {
-        const clean = name.trim()
+        const clean = normalizeGroupPath(name)
         if (!clean) return undefined
         if (!Array.isArray(this.config.store.groups)) this.config.store.groups = []
-        const existing = this.config.store.groups.find((g: any) => g.name === clean)
+        const existing = this.config.store.groups.find((g: any) => normalizeGroupPath(g.name || '') === clean)
         if (existing) return existing.id
         const created = { id: generateId('group'), name: clean }
         this.config.store.groups.push(created)
