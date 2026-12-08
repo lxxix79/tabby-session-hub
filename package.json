@@ -1,6 +1,6 @@
 {
   "name": "tabby-session-hub",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "author": "your-github-username",
   "license": "MIT",
   "description": "Flat left-docked SSH Session Hub for Tabby with inline port forwarding, dual-rail keep-alive, clean/raw session logging, and Xshell/MobaXterm/SecureCRT one-click import",

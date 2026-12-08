@@ -208,26 +208,39 @@ interface GroupTreeNode {
             opacity: 1;
             font-weight: 600;
         }
+        .tsh-group-star-btn {
+            opacity: 0;
+        }
+        .tsh-group-hdr:hover .tsh-group-star-btn {
+            opacity: 0.72;
+        }
+        .tsh-group-hdr:hover .tsh-group-star-btn:hover {
+            opacity: 1;
+            color: #eab308;
+        }
         .tsh-item {
             display: flex;
             align-items: center;
             justify-content: space-between;
             padding: 6px 8px;
-            margin: 2px 0;
+            margin: 4px 0;
             border-radius: 7px;
-            border: 1px solid transparent;
+            border: 1px solid rgba(128,128,128,0.16);
+            background: rgba(128,128,128,0.045);
+            box-shadow: 0 1px 0 rgba(0,0,0,0.06);
             cursor: pointer;
             gap: 6px;
             transition: background 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
         }
         .tsh-item:hover {
             background: rgba(128,128,128,0.14);
+            border-color: rgba(128,128,128,0.32);
         }
         .tsh-item.reordering {
             cursor: grab;
             border-style: dashed;
-            border-color: rgba(128,128,128,0.28);
-            background: rgba(128,128,128,0.05);
+            border-color: rgba(128,128,128,0.36);
+            background: rgba(128,128,128,0.06);
         }
         .tsh-item.reordering:hover {
             background: rgba(128,128,128,0.12);
@@ -305,13 +318,27 @@ interface GroupTreeNode {
         }
         .tsh-item-sub {
             font-size: 10.5px;
-            opacity: 0.65;
+            opacity: 0.68;
             font-family: monospace;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
             user-select: text;
-            cursor: text;
+            cursor: copy;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            max-width: 100%;
+        }
+        .tsh-item-sub:hover {
+            opacity: 0.95;
+        }
+        .tsh-copied-pill {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            font-size: 9.5px;
+            font-weight: 600;
+            color: #34d399;
+            flex-shrink: 0;
         }
         .tsh-badges {
             display: flex;
@@ -330,6 +357,10 @@ interface GroupTreeNode {
         .tsh-badge.pf {
             background: rgba(16,185,129,0.18);
             color: #34d399;
+        }
+        .tsh-badge.scr {
+            background: rgba(168,85,247,0.18);
+            color: #c084fc;
         }
         .tsh-badge.log {
             background: rgba(245,158,11,0.18);
@@ -438,6 +469,13 @@ interface GroupTreeNode {
                         >
                             <span class="tsh-group-label">
                                 <span>{{ node.collapsed ? '▸' : '▾' }}</span>
+                                <button
+                                    *ngIf="node.key !== '__ungrouped__' && isGroupStarred(node.key)"
+                                    type="button"
+                                    class="tsh-pinned-star"
+                                    [title]="t('unstarGroup')"
+                                    (click)="$event.stopPropagation(); toggleGroupStar(node)"
+                                >★</button>
                                 <span class="tsh-group-name">{{ node.name }}</span>
                             </span>
                             <span class="tsh-group-right" (click)="$event.stopPropagation()">
@@ -457,6 +495,13 @@ interface GroupTreeNode {
                                     >✓</button>
                                 </ng-container>
                                 <ng-template #groupNormalActions>
+                                    <button
+                                        *ngIf="node.key !== '__ungrouped__' && !isGroupStarred(node.key)"
+                                        type="button"
+                                        class="tsh-group-btn tsh-group-star-btn"
+                                        [title]="t('starGroup')"
+                                        (click)="toggleGroupStar(node)"
+                                    >☆</button>
                                     <button
                                         *ngIf="!searchText.trim() && node.groupId && node.profiles.length > 0"
                                         type="button"
@@ -510,14 +555,23 @@ interface GroupTreeNode {
                                     </div>
                                     <div
                                         class="tsh-item-sub"
+                                        [title]="t('copyAddrTip')"
+                                        (click)="onAddressClick($event, p)"
+                                        (contextmenu)="onAddressContextMenu($event, p)"
                                         (dblclick)="$event.stopPropagation()"
-                                    >{{ p.options?.user || 'root' }}@{{ p.options?.host }}</div>
+                                    >
+                                        <span class="text-truncate">{{ p.options?.user || 'root' }}@{{ p.options?.host }}</span>
+                                        <span class="tsh-copied-pill" *ngIf="copiedProfileKey === getProfileCopyKey(p)">✓ {{ t('copied') }}</span>
+                                    </div>
                                 </div>
 
                                 <div class="tsh-badges">
                                     <span class="tsh-badge" *ngIf="getKeepAliveBadge(p.id) as ka">{{ ka }}</span>
                                     <span class="tsh-badge log" *ngIf="getLogMode(p.id) === 'enabled'">LOG</span>
                                     <span class="tsh-badge log-off" *ngIf="getLogMode(p.id) === 'disabled'">NO LOG</span>
+                                    <span class="tsh-badge scr" *ngIf="p.options?.scripts?.length">
+                                        SCR {{ p.options.scripts.length }}
+                                    </span>
                                     <span class="tsh-badge pf" *ngIf="p.options?.forwardedPorts?.length">
                                         PF {{ p.options.forwardedPorts.length }}
                                     </span>
@@ -566,11 +620,16 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
     dragProfileId: string | null = null
     dragOverIndex: number | null = null
 
+    copiedProfileKey: string | null = null
+
     private expandedMap = new Set<string>()
     private starredSet = new Set<string>()
+    private starredGroupSet = new Set<string>()
+    private copiedTimer: ReturnType<typeof setTimeout> | null = null
     private hideTimer: ReturnType<typeof setTimeout> | null = null
     private resizing = false
     private configSub: Subscription | null = null
+    private keydownCaptureHandler: ((ev: KeyboardEvent) => void) | null = null
 
     constructor(
         private config: ConfigService,
@@ -592,6 +651,9 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
         this.rebuildTree()
         this.applyLayoutOffset()
 
+        this.keydownCaptureHandler = (ev: KeyboardEvent) => this.onGlobalKeyDownCapture(ev)
+        window.addEventListener('keydown', this.keydownCaptureHandler, true)
+
         this.configSub = this.config.changed$.subscribe(() => {
             const updated = getSessionHubConfig(this.config)
             this.lang = updated.language
@@ -606,6 +668,11 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
     ngOnDestroy(): void {
         if (this.configSub) this.configSub.unsubscribe()
         if (this.hideTimer) clearTimeout(this.hideTimer)
+        if (this.copiedTimer) clearTimeout(this.copiedTimer)
+        if (this.keydownCaptureHandler) {
+            window.removeEventListener('keydown', this.keydownCaptureHandler, true)
+            this.keydownCaptureHandler = null
+        }
         const appRoot = document.querySelector('app-root') as HTMLElement | null
         if (appRoot) appRoot.style.paddingLeft = ''
     }
@@ -621,6 +688,7 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
     rebuildTree(): void {
         const hubCfg = getSessionHubConfig(this.config)
         this.starredSet = new Set(hubCfg.starredProfiles || [])
+        this.starredGroupSet = new Set(hubCfg.starredGroups || [])
 
         const allProfiles = (this.config.store.profiles || []).filter((p: any) => p.type === 'ssh')
         const groups = this.config.store.groups || []
@@ -734,12 +802,21 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
             }
         }
 
+        const sortGroupNodes = (nodes: GroupTreeNode[]): GroupTreeNode[] => {
+            return nodes.sort((a, b) => {
+                const sa = this.isGroupStarred(a.key) ? 0 : 1
+                const sb = this.isGroupStarred(b.key) ? 0 : 1
+                if (sa !== sb) return sa - sb
+                return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+            })
+        }
+
         const finalizeNode = (node: GroupTreeNode): GroupTreeNode => {
             const childMap: Map<string, GroupTreeNode> | undefined = (node as any).__childMap
             if (childMap) {
-                node.children = Array.from(childMap.values())
-                    .map(child => finalizeNode(child))
-                    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+                node.children = sortGroupNodes(
+                    Array.from(childMap.values()).map(child => finalizeNode(child)),
+                )
                 delete (node as any).__childMap
             }
             const customOrder = node.groupId ? hubCfg.groupProfileOrder?.[node.groupId] : undefined
@@ -748,9 +825,9 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
             return node
         }
 
-        const roots = Array.from(rootNodesMap.values())
-            .map(node => finalizeNode(node))
-            .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+        const roots = sortGroupNodes(
+            Array.from(rootNodesMap.values()).map(node => finalizeNode(node)),
+        )
 
         if (ungroupedNode) {
             roots.push(finalizeNode(ungroupedNode))
@@ -807,6 +884,113 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
 
     isStarred(profileId?: string): boolean {
         return Boolean(profileId && this.starredSet.has(profileId))
+    }
+
+    isGroupStarred(nodeKey?: string): boolean {
+        return Boolean(nodeKey && this.starredGroupSet.has(nodeKey))
+    }
+
+    async toggleGroupStar(node: GroupTreeNode): Promise<void> {
+        if (!node?.key || node.key === '__ungrouped__') return
+        const hubCfg = getSessionHubConfig(this.config)
+        const current = Array.isArray(hubCfg.starredGroups) ? hubCfg.starredGroups : []
+        if (current.includes(node.key)) {
+            hubCfg.starredGroups = current.filter(item => item !== node.key)
+        } else {
+            hubCfg.starredGroups = [...current, node.key]
+        }
+        await this.config.save()
+        this.rebuildTree()
+        this.cdr.detectChanges()
+    }
+
+    getProfileCopyKey(profile: any): string {
+        return profile?.id || `${profile?.options?.user || 'root'}@${profile?.options?.host || ''}`
+    }
+
+    private copyToClipboard(text: string): boolean {
+        if (!text) return false
+        try {
+            const electron = (window as any).require?.('electron')
+            if (electron?.clipboard?.writeText) {
+                electron.clipboard.writeText(text)
+                return true
+            }
+        } catch {}
+        try {
+            if (navigator.clipboard?.writeText) {
+                navigator.clipboard.writeText(text).catch(() => {})
+                return true
+            }
+        } catch {}
+        try {
+            const ta = document.createElement('textarea')
+            ta.value = text
+            ta.style.position = 'fixed'
+            ta.style.opacity = '0'
+            document.body.appendChild(ta)
+            ta.select()
+            const ok = document.execCommand('copy')
+            document.body.removeChild(ta)
+            return ok
+        } catch {
+            return false
+        }
+    }
+
+    private flashCopied(profile: any): void {
+        this.copiedProfileKey = this.getProfileCopyKey(profile)
+        if (this.copiedTimer) clearTimeout(this.copiedTimer)
+        this.copiedTimer = setTimeout(() => {
+            this.copiedProfileKey = null
+            this.cdr.detectChanges()
+        }, 1200)
+        this.cdr.detectChanges()
+    }
+
+    private getSidebarSelectedText(): string {
+        const sel = window.getSelection()
+        if (!sel || sel.isCollapsed) return ''
+        const text = sel.toString().trim()
+        if (!text) return ''
+        const anchorEl = sel.anchorNode instanceof Element ? sel.anchorNode : sel.anchorNode?.parentElement
+        const focusEl = sel.focusNode instanceof Element ? sel.focusNode : sel.focusNode?.parentElement
+        if (anchorEl?.closest('.tsh-panel') || focusEl?.closest('.tsh-panel')) {
+            return text
+        }
+        return ''
+    }
+
+    private onGlobalKeyDownCapture(ev: KeyboardEvent): void {
+        if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.key.toLowerCase() !== 'c') return
+        const selected = this.getSidebarSelectedText()
+        if (!selected) return
+        ev.preventDefault()
+        ev.stopPropagation()
+        ev.stopImmediatePropagation()
+        this.copyToClipboard(selected)
+    }
+
+    onAddressClick(ev: MouseEvent, profile: any): void {
+        ev.stopPropagation()
+        if (this.editingGroupId) return
+        // If user just drag-selected text, keep the selection intact without overwriting it.
+        const selected = this.getSidebarSelectedText()
+        if (selected) return
+        const host = (profile?.options?.host || '').trim()
+        if (host && this.copyToClipboard(host)) {
+            this.flashCopied(profile)
+        }
+    }
+
+    onAddressContextMenu(ev: MouseEvent, profile: any): void {
+        ev.preventDefault()
+        ev.stopPropagation()
+        const selected = this.getSidebarSelectedText()
+        const toCopy = selected || (profile?.options?.host || '').trim()
+        if (toCopy && this.copyToClipboard(toCopy)) {
+            this.flashCopied(profile)
+        }
     }
 
     hasCustomOrder(groupId: string): boolean {

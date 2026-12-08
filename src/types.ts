@@ -12,6 +12,13 @@ export interface ForwardedPortConfig {
     description: string
 }
 
+export interface LoginScriptConfig {
+    expect: string
+    send: string
+    isRegex: boolean
+    optional: boolean
+}
+
 export type OverrideMode = 'inherit' | 'enabled' | 'disabled'
 export type SessionLogMode = 'clean' | 'raw'
 export type HubLanguage = 'zh' | 'en'
@@ -48,6 +55,7 @@ export interface SessionHubConfig {
     logMode: SessionLogMode
     profileLog: Record<string, ProfileLogOverride>
     starredProfiles: string[]
+    starredGroups: string[]
     groupProfileOrder: Record<string, string[]>
 }
 
@@ -85,6 +93,7 @@ export const DEFAULT_HUB_CONFIG: SessionHubConfig = {
     logMode: 'clean',
     profileLog: {},
     starredProfiles: [],
+    starredGroups: [],
     groupProfileOrder: {},
 }
 
@@ -96,6 +105,7 @@ export class SessionHubConfigProvider extends ConfigProvider {
             profileKeepAlive: {},
             profileLog: {},
             starredProfiles: [],
+            starredGroups: [],
             groupProfileOrder: {},
         },
     }
@@ -108,6 +118,7 @@ export function getSessionHubConfig(config: ConfigService): SessionHubConfig {
             profileKeepAlive: {},
             profileLog: {},
             starredProfiles: [],
+            starredGroups: [],
             groupProfileOrder: {},
         }
     }
@@ -137,6 +148,7 @@ export function getSessionHubConfig(config: ConfigService): SessionHubConfig {
     if (raw.logMode !== 'clean' && raw.logMode !== 'raw') raw.logMode = DEFAULT_HUB_CONFIG.logMode
     if (!raw.profileLog || typeof raw.profileLog !== 'object') raw.profileLog = {}
     if (!Array.isArray(raw.starredProfiles)) raw.starredProfiles = []
+    if (!Array.isArray(raw.starredGroups)) raw.starredGroups = []
     if (!raw.groupProfileOrder || typeof raw.groupProfileOrder !== 'object') raw.groupProfileOrder = {}
 
     return raw as SessionHubConfig

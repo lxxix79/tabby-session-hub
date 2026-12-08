@@ -8,12 +8,17 @@ import {
     generateId,
     getSessionHubConfig,
     HubLanguage,
+    LoginScriptConfig,
     normalizeGroupPath,
     OverrideMode,
     SessionLogMode,
 } from './types'
 
-type EditorSection = 'connection' | 'auth' | 'ports' | 'keepalive' | 'log'
+type EditorSection = 'connection' | 'auth' | 'ports' | 'scripts' | 'keepalive' | 'log'
+
+interface EditableLoginScript extends LoginScriptConfig {
+    hideSend?: boolean
+}
 
 @Component({
     selector: 'tsh-session-editor-modal',
@@ -122,6 +127,18 @@ type EditorSection = 'connection' | 'auth' | 'ports' | 'keepalive' | 'log'
             gap: 6px;
             align-items: center;
         }
+        .tsh-script-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+        .tsh-script-opts {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
     `],
     template: `
         <div class="modal-header py-2 px-3">
@@ -142,6 +159,10 @@ type EditorSection = 'connection' | 'auth' | 'ports' | 'keepalive' | 'log'
                 <button type="button" class="tsh-nav-btn" [class.active]="section === 'ports'" (click)="section = 'ports'">
                     <span>{{ t('navPorts') }}</span>
                     <span class="badge bg-secondary" *ngIf="forwardedPorts.length">{{ forwardedPorts.length }}</span>
+                </button>
+                <button type="button" class="tsh-nav-btn" [class.active]="section === 'scripts'" (click)="section = 'scripts'">
+                    <span>{{ t('navScripts') }}</span>
+                    <span class="badge bg-secondary" *ngIf="loginScripts.length">{{ loginScripts.length }}</span>
                 </button>
                 <button type="button" class="tsh-nav-btn" [class.active]="section === 'keepalive'" (click)="section = 'keepalive'">
                     <span>{{ t('navKeepAlive') }}</span>
@@ -297,6 +318,57 @@ type EditorSection = 'connection' | 'auth' | 'ports' | 'keepalive' | 'log'
                     </button>
                 </div>
 
+                <div *ngIf="section === 'scripts'">
+                    <div class="text-muted mb-3" style="font-size:11.5px;">
+                        {{ t('scriptsHint') }}
+                    </div>
+
+                    <div *ngIf="!loginScripts.length" class="tsh-card text-center text-muted small py-4">
+                        {{ t('noScripts') }}
+                    </div>
+
+                    <div class="tsh-card tsh-pf-row" *ngFor="let sc of loginScripts; let idx = index">
+                        <div class="tsh-script-opts">
+                            <span class="small fw-semibold text-muted">#{{ idx + 1 }}</span>
+                            <div class="d-flex align-items-center gap-3">
+                                <label class="d-flex align-items-center gap-1 small mb-0">
+                                    <input type="checkbox" [(ngModel)]="sc.isRegex" />
+                                    {{ t('scriptRegex') }}
+                                </label>
+                                <label class="d-flex align-items-center gap-1 small mb-0">
+                                    <input type="checkbox" [(ngModel)]="sc.optional" />
+                                    {{ t('scriptOptional') }}
+                                </label>
+                                <div class="d-flex gap-1">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="idx === 0" [title]="t('scriptMoveUp')" (click)="moveLoginScript(idx, -1)">↑</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="idx === loginScripts.length - 1" [title]="t('scriptMoveDown')" (click)="moveLoginScript(idx, 1)">↓</button>
+                                    <button type="button" class="btn btn-sm btn-outline-danger" (click)="removeLoginScript(idx)">{{ t('delete') }}</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="tsh-script-grid">
+                            <div>
+                                <label class="form-label small text-muted mb-1">{{ t('scriptExpectLabel') }}</label>
+                                <input type="text" class="form-control form-control-sm font-monospace" [(ngModel)]="sc.expect" [placeholder]="t('scriptExpectPh')" spellcheck="false" />
+                            </div>
+                            <div>
+                                <label class="form-label small text-muted mb-1">{{ t('scriptSendLabel') }}</label>
+                                <div class="input-group input-group-sm">
+                                    <input [type]="sc.hideSend ? 'password' : 'text'" class="form-control font-monospace" [(ngModel)]="sc.send" [placeholder]="t('scriptSendPh')" autocomplete="off" spellcheck="false" />
+                                    <button type="button" class="btn btn-outline-secondary" (click)="sc.hideSend = !sc.hideSend">
+                                        {{ sc.hideSend ? t('show') : t('hide') }}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button type="button" class="btn btn-outline-primary btn-sm w-100" (click)="addLoginScript()">
+                        {{ t('addScriptRule') }}
+                    </button>
+                </div>
+
                 <div *ngIf="section === 'keepalive'">
                     <div class="tsh-card">
                         <div class="d-flex justify-content-between align-items-center mb-2">
@@ -426,6 +498,7 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
     jumpHost = ''
 
     forwardedPorts: ForwardedPortConfig[] = []
+    loginScripts: EditableLoginScript[] = []
 
     protoMode: OverrideMode = 'inherit'
     protoInterval = 60
@@ -524,6 +597,14 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
                 description: pf.description || '',
             }))
 
+            this.loginScripts = (opt.scripts || []).map((sc: any) => ({
+                expect: sc.expect || '',
+                send: sc.send || '',
+                isRegex: Boolean(sc.isRegex),
+                optional: Boolean(sc.optional),
+                hideSend: /pass|pwd|otp|secret/i.test(sc.expect || ''),
+            }))
+
             if (this.profile.id) {
                 const kaOv = hubCfg.profileKeepAlive[this.profile.id]
                 if (kaOv) {
@@ -562,6 +643,27 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
 
     removePortForward(index: number): void {
         this.forwardedPorts.splice(index, 1)
+    }
+
+    addLoginScript(): void {
+        this.loginScripts.push({
+            expect: '',
+            send: '',
+            isRegex: false,
+            optional: false,
+            hideSend: false,
+        })
+    }
+
+    removeLoginScript(index: number): void {
+        this.loginScripts.splice(index, 1)
+    }
+
+    moveLoginScript(index: number, delta: number): void {
+        const next = index + delta
+        if (next < 0 || next >= this.loginScripts.length) return
+        const [item] = this.loginScripts.splice(index, 1)
+        this.loginScripts.splice(next, 0, item)
     }
 
     private ensureGroupId(name: string): string | undefined {
@@ -617,6 +719,15 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
                     ? 'keyboardInteractive'
                     : (hasEffectivePassword ? 'password' : null)
 
+        const cleanScripts: LoginScriptConfig[] = this.loginScripts
+            .filter(sc => (sc.expect || '').length > 0 || (sc.send || '').length > 0)
+            .map(sc => ({
+                expect: sc.expect || '',
+                send: sc.send || '',
+                isRegex: Boolean(sc.isRegex),
+                optional: Boolean(sc.optional),
+            }))
+
         const options: any = {
             ...(this.profile?.options || {}),
             host: cleanHost,
@@ -629,6 +740,7 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
             agentForward: this.agentForward,
             jumpHost: this.jumpHost || null,
             forwardedPorts: cleanPorts,
+            scripts: cleanScripts,
             keepaliveInterval: effectiveProtoEnabled ? Math.max(5, effectiveProtoInterval) * 1000 : 0,
             keepaliveCountMax: 3,
         }
@@ -728,5 +840,6 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
     ngOnDestroy(): void {
         this.password = ''
         this.showPassword = false
+        this.loginScripts = []
     }
 }
