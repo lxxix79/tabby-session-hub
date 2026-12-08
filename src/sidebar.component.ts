@@ -652,30 +652,41 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
         const allGroupIdsPresent = new Set<string>()
         let ungroupedNode: GroupTreeNode | null = null
 
+        const addUngrouped = (p: any) => {
+            if (!ungroupedNode) {
+                ungroupedNode = {
+                    key: '__ungrouped__',
+                    name: this.t('ungrouped'),
+                    fullPath: this.t('ungrouped'),
+                    groupId: '__ungrouped__',
+                    depth: 0,
+                    collapsed: q ? false : !this.expandedMap.has('__ungrouped__'),
+                    profiles: [],
+                    children: [],
+                    totalCount: 0,
+                }
+            }
+            ungroupedNode.profiles.push(p)
+            allGroupIdsPresent.add('__ungrouped__')
+        }
+
         for (const p of filtered) {
             const rawGId = p.group && groupMap.has(p.group) ? p.group : '__ungrouped__'
             if (rawGId === '__ungrouped__') {
-                if (!ungroupedNode) {
-                    ungroupedNode = {
-                        key: '__ungrouped__',
-                        name: this.t('ungrouped'),
-                        fullPath: this.t('ungrouped'),
-                        groupId: '__ungrouped__',
-                        depth: 0,
-                        collapsed: q ? false : !this.expandedMap.has('__ungrouped__'),
-                        profiles: [],
-                        children: [],
-                        totalCount: 0,
-                    }
-                }
-                ungroupedNode.profiles.push(p)
-                allGroupIdsPresent.add('__ungrouped__')
+                addUngrouped(p)
                 continue
             }
 
             const fullGroupName = groupMap.get(rawGId) || this.t('unnamedGroup')
             const segments = splitGroupPath(fullGroupName)
-            const pathParts = segments.length > 0 ? segments : [fullGroupName]
+            while (segments.length > 0 && segments[0].toLowerCase() === 'xshell') {
+                segments.shift()
+            }
+            if (segments.length === 0) {
+                addUngrouped(p)
+                continue
+            }
+            const pathParts = segments
 
             let currentMap = rootNodesMap
             let parentKey = 'path:'

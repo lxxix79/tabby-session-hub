@@ -19,11 +19,14 @@ function decodeBytes(bytes: Uint8Array): string {
     return new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, '')
 }
 
-function stripLeadingSessionsSegment(dirs: string[]): string[] {
-    const clean = dirs.map(d => d.trim()).filter(Boolean)
+function stripLeadingWrapperSegments(dirs: string[]): string[] {
+    let clean = dirs.map(d => d.trim()).filter(Boolean)
     const sessionsIdx = clean.findIndex(d => d.toLowerCase() === 'sessions')
     if (sessionsIdx >= 0) {
-        return clean.slice(sessionsIdx + 1)
+        clean = clean.slice(sessionsIdx + 1)
+    }
+    while (clean.length > 0 && (clean[0].toLowerCase() === 'xshell' || clean[0].toLowerCase() === 'sessions')) {
+        clean.shift()
     }
     return clean
 }
@@ -32,14 +35,14 @@ function extractGroupFromRelativePath(relPath: string): string {
     if (!relPath) return ''
     const parts = relPath.replace(/\\/g, '/').split('/').filter(Boolean)
     if (parts.length <= 2) return ''
-    const dirs = stripLeadingSessionsSegment(parts.slice(1, -1))
+    const dirs = stripLeadingWrapperSegments(parts.slice(1, -1))
     return dirs.join(' / ')
 }
 
 function extractGroupFromArchivePath(entryPath: string): string {
     const parts = entryPath.replace(/\\/g, '/').split('/').filter(Boolean)
     if (parts.length <= 1) return ''
-    const dirs = stripLeadingSessionsSegment(parts.slice(0, -1))
+    const dirs = stripLeadingWrapperSegments(parts.slice(0, -1))
     return dirs.join(' / ')
 }
 
