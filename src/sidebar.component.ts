@@ -152,6 +152,10 @@ interface GroupTreeNode {
             background: rgba(74, 120, 171, 0.16);
             opacity: 1;
         }
+        .tsh-group-hdr.confirming {
+            background: rgba(239, 68, 68, 0.12);
+            opacity: 1;
+        }
         .tsh-group-label {
             display: inline-flex;
             align-items: center;
@@ -167,7 +171,7 @@ interface GroupTreeNode {
         .tsh-group-right {
             display: inline-flex;
             align-items: center;
-            gap: 4px;
+            gap: 3px;
             flex-shrink: 0;
         }
         .tsh-group-count {
@@ -190,16 +194,11 @@ interface GroupTreeNode {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            transition: background 0.12s ease, opacity 0.12s ease, border-color 0.12s ease;
+            transition: background 0.12s ease, opacity 0.12s ease, border-color 0.12s ease, color 0.12s ease;
         }
         .tsh-group-btn:hover {
             background: rgba(128,128,128,0.2);
             opacity: 1;
-        }
-        .tsh-group-btn.reset {
-            font-size: 10px;
-            font-weight: 600;
-            border-color: var(--bs-border-color, rgba(128,128,128,0.28));
         }
         .tsh-group-btn.active {
             background: #345c88;
@@ -208,15 +207,114 @@ interface GroupTreeNode {
             opacity: 1;
             font-weight: 600;
         }
-        .tsh-group-star-btn {
+        .tsh-group-star-btn,
+        .tsh-group-del-btn {
             opacity: 0;
         }
-        .tsh-group-hdr:hover .tsh-group-star-btn {
+        .tsh-group-hdr:hover .tsh-group-star-btn,
+        .tsh-group-hdr:hover .tsh-group-del-btn {
             opacity: 0.72;
         }
         .tsh-group-hdr:hover .tsh-group-star-btn:hover {
             opacity: 1;
             color: #eab308;
+        }
+        .tsh-group-hdr.confirming .tsh-group-del-btn,
+        .tsh-group-hdr:hover .tsh-group-del-btn:hover {
+            opacity: 1;
+            color: #f87171;
+            background: rgba(239, 68, 68, 0.16);
+        }
+        .tsh-edit-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            padding: 5px 7px;
+            margin: 3px 0 5px;
+            border-radius: 6px;
+            background: rgba(74, 120, 171, 0.12);
+            border: 1px solid rgba(74, 120, 171, 0.28);
+            font-size: 11px;
+            user-select: none;
+        }
+        .tsh-select-all {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            margin: 0;
+            cursor: pointer;
+            font-weight: 500;
+            white-space: nowrap;
+        }
+        .tsh-edit-bar-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            flex-shrink: 0;
+        }
+        .tsh-bar-btn {
+            border: 1px solid var(--bs-border-color, rgba(128,128,128,0.3));
+            background: transparent;
+            color: inherit;
+            height: 21px;
+            padding: 0 7px;
+            border-radius: 5px;
+            font-size: 10.5px;
+            font-weight: 600;
+            line-height: 1;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            white-space: nowrap;
+            transition: background 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+        }
+        .tsh-bar-btn:hover:not(:disabled) {
+            background: rgba(128,128,128,0.18);
+        }
+        .tsh-bar-btn:disabled {
+            opacity: 0.38;
+            cursor: not-allowed;
+        }
+        .tsh-bar-btn.danger {
+            border-color: rgba(239, 68, 68, 0.45);
+            color: #f87171;
+            background: rgba(239, 68, 68, 0.08);
+        }
+        .tsh-bar-btn.danger:hover:not(:disabled) {
+            background: rgba(239, 68, 68, 0.2);
+            border-color: rgba(239, 68, 68, 0.7);
+        }
+        .tsh-bar-btn.danger-solid {
+            border-color: #dc2626;
+            background: #dc2626;
+            color: #fff;
+        }
+        .tsh-bar-btn.danger-solid:hover {
+            background: #b91c1c;
+            border-color: #b91c1c;
+        }
+        .tsh-confirm-bar {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            padding: 7px 8px;
+            margin: 3px 0 6px;
+            border-radius: 6px;
+            background: rgba(239, 68, 68, 0.12);
+            border: 1px solid rgba(239, 68, 68, 0.36);
+            font-size: 11px;
+            user-select: none;
+        }
+        .tsh-confirm-text {
+            line-height: 1.38;
+            word-break: break-word;
+        }
+        .tsh-confirm-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 6px;
         }
         .tsh-item {
             display: flex;
@@ -237,7 +335,7 @@ interface GroupTreeNode {
             border-color: rgba(128,128,128,0.32);
         }
         .tsh-item.reordering {
-            cursor: grab;
+            cursor: pointer;
             border-style: dashed;
             border-color: rgba(128,128,128,0.36);
             background: rgba(128,128,128,0.06);
@@ -246,18 +344,18 @@ interface GroupTreeNode {
             background: rgba(128,128,128,0.12);
             border-color: rgba(128,128,128,0.42);
         }
-        .tsh-item.reordering:active {
-            cursor: grabbing;
+        .tsh-item.reordering.selected {
+            border-style: solid;
+            border-color: rgba(59, 130, 246, 0.58);
+            background: rgba(59, 130, 246, 0.12);
+        }
+        .tsh-item.reordering.selected:hover {
+            border-color: rgba(59, 130, 246, 0.75);
+            background: rgba(59, 130, 246, 0.16);
         }
         .tsh-item.reordering .tsh-item-sub {
             user-select: none;
-            cursor: grab;
-        }
-        .tsh-item.reordering:hover .tsh-badges {
-            display: flex;
-        }
-        .tsh-item.reordering:hover .tsh-actions {
-            display: none;
+            cursor: pointer;
         }
         .tsh-item.dragging {
             opacity: 0.35;
@@ -268,6 +366,14 @@ interface GroupTreeNode {
         .tsh-item.drop-after {
             box-shadow: 0 2px 0 0 #4d7bb0;
         }
+        .tsh-item-check {
+            width: 14px;
+            height: 14px;
+            margin: 0;
+            cursor: pointer;
+            flex-shrink: 0;
+            accent-color: var(--bs-primary, #3b82f6);
+        }
         .tsh-drag-handle {
             font-size: 12px;
             opacity: 0.58;
@@ -275,7 +381,10 @@ interface GroupTreeNode {
             flex-shrink: 0;
             line-height: 1;
             user-select: none;
-            padding: 0 1px;
+            padding: 2px 2px;
+        }
+        .tsh-drag-handle:active {
+            cursor: grabbing;
         }
         .tsh-item-main {
             min-width: 0;
@@ -467,7 +576,8 @@ interface GroupTreeNode {
                     <div class="mb-1">
                         <div
                             class="tsh-group-hdr"
-                            [class.editing]="node.groupId && editingGroupId === node.groupId"
+                            [class.editing]="isNodeEditing(node)"
+                            [class.confirming]="confirmDeleteNodeKey === node.key"
                             [title]="node.fullPath || node.name"
                             (click)="toggleGroup(node)"
                         >
@@ -483,14 +593,7 @@ interface GroupTreeNode {
                                 <span class="tsh-group-name">{{ node.name }}</span>
                             </span>
                             <span class="tsh-group-right" (click)="$event.stopPropagation()">
-                                <ng-container *ngIf="node.groupId && editingGroupId === node.groupId; else groupNormalActions">
-                                    <button
-                                        *ngIf="hasCustomOrder(node.groupId)"
-                                        type="button"
-                                        class="tsh-group-btn reset"
-                                        [title]="t('resetGroupOrder')"
-                                        (click)="resetGroupOrder(node.groupId)"
-                                    >A-Z</button>
+                                <ng-container *ngIf="isNodeEditing(node); else groupNormalActions">
                                     <button
                                         type="button"
                                         class="tsh-group-btn active"
@@ -513,9 +616,30 @@ interface GroupTreeNode {
                                         [title]="t('editGroupOrder')"
                                         (click)="startGroupEdit(node)"
                                     >✎</button>
+                                    <button
+                                        *ngIf="!searchText.trim() && node.key !== '__ungrouped__' && node.totalCount > 0"
+                                        type="button"
+                                        class="tsh-group-btn tsh-group-del-btn"
+                                        [title]="t('deleteFolderTree')"
+                                        (click)="requestDeleteFolder(node)"
+                                    >✕</button>
                                     <span class="tsh-group-count">{{ node.totalCount }}</span>
                                 </ng-template>
                             </span>
+                        </div>
+
+                        <div
+                            class="tsh-confirm-bar"
+                            *ngIf="confirmDeleteNodeKey === node.key"
+                            (click)="$event.stopPropagation()"
+                        >
+                            <div class="tsh-confirm-text">
+                                {{ t('confirmFolderDeletePrefix') }}<strong>{{ node.name }}</strong>{{ t('confirmFolderDeleteMid') }}<strong>{{ node.totalCount }}</strong>{{ t('confirmFolderDeleteSuffix') }}
+                            </div>
+                            <div class="tsh-confirm-actions">
+                                <button type="button" class="tsh-bar-btn" (click)="cancelDeleteFolder()">{{ t('cancel') }}</button>
+                                <button type="button" class="tsh-bar-btn danger-solid" (click)="confirmDeleteFolder(node)">{{ t('confirmDelete') }}</button>
+                            </div>
                         </div>
 
                         <div *ngIf="!node.collapsed" [class.tsh-nested-branch]="node.depth > 0 || node.children.length > 0">
@@ -523,27 +647,79 @@ interface GroupTreeNode {
                                 <ng-container *ngTemplateOutlet="groupNodeTpl; context: { $implicit: child }"></ng-container>
                             </ng-container>
 
+                            <ng-container *ngIf="isNodeEditing(node)">
+                                <div
+                                    class="tsh-confirm-bar"
+                                    *ngIf="confirmBatchDelete && getSelectedCount(node) > 0; else groupEditBarTpl"
+                                    (click)="$event.stopPropagation()"
+                                >
+                                    <div class="tsh-confirm-text">
+                                        {{ t('confirmBatchDeletePrefix') }}<strong>{{ getSelectedCount(node) }}</strong>{{ t('confirmBatchDeleteSuffix') }}
+                                    </div>
+                                    <div class="tsh-confirm-actions">
+                                        <button type="button" class="tsh-bar-btn" (click)="confirmBatchDelete = false">{{ t('cancel') }}</button>
+                                        <button type="button" class="tsh-bar-btn danger-solid" (click)="confirmDeleteSelected(node)">{{ t('confirmDelete') }}</button>
+                                    </div>
+                                </div>
+
+                                <ng-template #groupEditBarTpl>
+                                    <div class="tsh-edit-bar" (click)="$event.stopPropagation()">
+                                        <label class="tsh-select-all">
+                                            <input
+                                                type="checkbox"
+                                                class="tsh-item-check"
+                                                [checked]="isAllSelected(node)"
+                                                [indeterminate]="getSelectedCount(node) > 0 && !isAllSelected(node)"
+                                                (change)="toggleSelectAll(node)"
+                                            />
+                                            <span>{{ getSelectedCount(node) > 0 ? (getSelectedCount(node) + '/' + node.profiles.length) : t('selectAll') }}</span>
+                                        </label>
+
+                                        <div class="tsh-edit-bar-actions">
+                                            <button
+                                                *ngIf="node.groupId && hasCustomOrder(node.groupId)"
+                                                type="button"
+                                                class="tsh-bar-btn"
+                                                [title]="t('resetGroupOrder')"
+                                                (click)="resetGroupOrder(node.groupId)"
+                                            >A-Z</button>
+                                            <button
+                                                type="button"
+                                                class="tsh-bar-btn danger"
+                                                [disabled]="getSelectedCount(node) === 0"
+                                                (click)="requestBatchDelete(node)"
+                                            >{{ t('delete') }}<ng-container *ngIf="getSelectedCount(node) > 0"> ({{ getSelectedCount(node) }})</ng-container></button>
+                                        </div>
+                                    </div>
+                                </ng-template>
+                            </ng-container>
+
                             <div
                                 class="tsh-item"
                                 *ngFor="let p of node.profiles; let idx = index"
-                                [class.reordering]="node.groupId && editingGroupId === node.groupId"
+                                [class.reordering]="isNodeEditing(node)"
+                                [class.selected]="isNodeEditing(node) && isProfileSelected(p)"
                                 [class.dragging]="node.groupId && dragGroupId === node.groupId && dragIndex === idx"
                                 [class.drop-before]="node.groupId && dragGroupId === node.groupId && dragOverIndex === idx && dragIndex !== null && dragIndex > idx"
                                 [class.drop-after]="node.groupId && dragGroupId === node.groupId && dragOverIndex === idx && dragIndex !== null && dragIndex < idx"
-                                [attr.draggable]="node.groupId && editingGroupId === node.groupId ? 'true' : null"
+                                [attr.draggable]="isNodeEditing(node) ? 'true' : null"
+                                (click)="isNodeEditing(node) ? onToggleSelect($event, node, idx, p) : null"
                                 (dragstart)="onItemDragStart($event, node, idx, p)"
                                 (dragover)="onItemDragOver($event, node, idx, p)"
                                 (dragleave)="onItemDragLeave(node, idx)"
                                 (drop)="onItemDrop($event, node, idx, p)"
                                 (dragend)="onItemDragEnd()"
-                                (dblclick)="node.groupId && editingGroupId === node.groupId ? null : connect(p)"
-                                [title]="node.groupId && editingGroupId === node.groupId ? t('dragToReorder') : ((p.options?.user || 'root') + '@' + (p.options?.host || '') + ' (' + t('dblClickConnect') + ')')"
+                                (dblclick)="isNodeEditing(node) ? null : connect(p)"
+                                [title]="isNodeEditing(node) ? t('dragToReorder') : ((p.options?.user || 'root') + '@' + (p.options?.host || '') + ' (' + t('dblClickConnect') + ')')"
                             >
-                                <span
-                                    *ngIf="node.groupId && editingGroupId === node.groupId"
-                                    class="tsh-drag-handle"
-                                    [title]="t('dragToReorder')"
-                                >⋮⋮</span>
+                                <input
+                                    *ngIf="isNodeEditing(node)"
+                                    type="checkbox"
+                                    class="tsh-item-check"
+                                    [checked]="isProfileSelected(p)"
+                                    (click)="$event.stopPropagation(); onToggleSelect($event, node, idx, p)"
+                                    (dblclick)="$event.stopPropagation()"
+                                />
 
                                 <div class="tsh-item-main">
                                     <div class="tsh-item-name-row">
@@ -559,7 +735,7 @@ interface GroupTreeNode {
                                     </div>
                                     <div
                                         class="tsh-item-sub"
-                                        [title]="t('copyAddrTip')"
+                                        [title]="isNodeEditing(node) ? '' : t('copyAddrTip')"
                                         (click)="onAddressClick($event, p)"
                                         (contextmenu)="onAddressContextMenu($event, p)"
                                         (dblclick)="$event.stopPropagation()"
@@ -569,7 +745,14 @@ interface GroupTreeNode {
                                     </div>
                                 </div>
 
-                                <div class="tsh-badges">
+                                <span
+                                    *ngIf="isNodeEditing(node)"
+                                    class="tsh-drag-handle"
+                                    [title]="t('dragToReorder')"
+                                    (click)="$event.stopPropagation()"
+                                >⋮⋮</span>
+
+                                <div class="tsh-badges" *ngIf="!isNodeEditing(node)">
                                     <span class="tsh-badge" *ngIf="getKeepAliveBadge(p.id) as ka">{{ ka }}</span>
                                     <span class="tsh-badge log" *ngIf="getLogMode(p.id) === 'enabled'">LOG</span>
                                     <span class="tsh-badge log-off" *ngIf="getLogMode(p.id) === 'disabled'">NO LOG</span>
@@ -582,7 +765,7 @@ interface GroupTreeNode {
                                     </span>
                                 </div>
 
-                                <div class="tsh-actions">
+                                <div class="tsh-actions" *ngIf="!isNodeEditing(node)">
                                     <button
                                         *ngIf="!isStarred(p.id)"
                                         type="button"
@@ -624,9 +807,13 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
     dragIndex: number | null = null
     dragProfileId: string | null = null
     dragOverIndex: number | null = null
+    confirmBatchDelete = false
+    confirmDeleteNodeKey: string | null = null
 
     copiedProfileKey: string | null = null
 
+    private selectedProfileIds = new Set<string>()
+    private lastSelectedIndex: number | null = null
     private expandedMap = new Set<string>()
     private starredSet = new Set<string>()
     private starredGroupSet = new Set<string>()
@@ -690,6 +877,10 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
         await this.config.save()
     }
 
+    isNodeEditing(node: GroupTreeNode): boolean {
+        return Boolean(node?.groupId && this.editingGroupId === node.groupId)
+    }
+
     rebuildTree(): void {
         const hubCfg = getSessionHubConfig(this.config)
         this.starredSet = new Set(hubCfg.starredProfiles || [])
@@ -706,8 +897,9 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
         }
 
         const q = this.searchText.trim().toLowerCase()
-        if (q && this.editingGroupId) {
-            this.stopGroupEdit()
+        if (q) {
+            if (this.editingGroupId) this.stopGroupEdit()
+            if (this.confirmDeleteNodeKey) this.confirmDeleteNodeKey = null
         }
 
         const filtered = allProfiles.filter((p: any) => {
@@ -723,6 +915,7 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
 
         const rootNodesMap = new Map<string, GroupTreeNode>()
         const allGroupIdsPresent = new Set<string>()
+        const allNodeKeysPresent = new Set<string>()
         let ungroupedNode: GroupTreeNode | null = null
 
         const addUngrouped = (p: any) => {
@@ -741,6 +934,7 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
             }
             ungroupedNode.profiles.push(p)
             allGroupIdsPresent.add('__ungrouped__')
+            allNodeKeysPresent.add('__ungrouped__')
         }
 
         for (const p of filtered) {
@@ -786,6 +980,7 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
                         totalCount: 0,
                     }
                     currentMap.set(segLower, node)
+                    allNodeKeysPresent.add(nodeKey)
                 }
 
                 if (depth === pathParts.length - 1) {
@@ -816,6 +1011,7 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
             })
         }
 
+        let activeEditingNode: GroupTreeNode | null = null
         const finalizeNode = (node: GroupTreeNode): GroupTreeNode => {
             const childMap: Map<string, GroupTreeNode> | undefined = (node as any).__childMap
             if (childMap) {
@@ -827,6 +1023,9 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
             const customOrder = node.groupId ? hubCfg.groupProfileOrder?.[node.groupId] : undefined
             node.profiles = this.sortBucketProfiles(node.profiles, customOrder)
             node.totalCount = node.profiles.length + node.children.reduce((acc, c) => acc + c.totalCount, 0)
+            if (this.editingGroupId && node.groupId === this.editingGroupId) {
+                activeEditingNode = node
+            }
             return node
         }
 
@@ -842,6 +1041,20 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
 
         if (this.editingGroupId && !allGroupIdsPresent.has(this.editingGroupId)) {
             this.stopGroupEdit()
+        } else if (activeEditingNode) {
+            const validIds = new Set<string>(
+                (activeEditingNode as GroupTreeNode).profiles.map(p => p?.id).filter(Boolean),
+            )
+            for (const id of Array.from(this.selectedProfileIds)) {
+                if (!validIds.has(id)) this.selectedProfileIds.delete(id)
+            }
+            if (this.selectedProfileIds.size === 0) {
+                this.confirmBatchDelete = false
+            }
+        }
+
+        if (this.confirmDeleteNodeKey && !allNodeKeysPresent.has(this.confirmDeleteNodeKey)) {
+            this.confirmDeleteNodeKey = null
         }
     }
 
@@ -977,8 +1190,8 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
     }
 
     onAddressClick(ev: MouseEvent, profile: any): void {
-        ev.stopPropagation()
         if (this.editingGroupId) return
+        ev.stopPropagation()
         // If user just drag-selected text, keep the selection intact without overwriting it.
         const selected = this.getSidebarSelectedText()
         if (selected) return
@@ -989,6 +1202,7 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
     }
 
     onAddressContextMenu(ev: MouseEvent, profile: any): void {
+        if (this.editingGroupId) return
         ev.preventDefault()
         ev.stopPropagation()
         const selected = this.getSidebarSelectedText()
@@ -1028,6 +1242,10 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
     startGroupEdit(node: GroupTreeNode): void {
         if (this.searchText.trim() || !node.groupId) return
         this.editingGroupId = node.groupId
+        this.confirmDeleteNodeKey = null
+        this.confirmBatchDelete = false
+        this.selectedProfileIds.clear()
+        this.lastSelectedIndex = null
         node.collapsed = false
         this.expandedMap.add(node.key)
         this.resetDragState()
@@ -1036,8 +1254,155 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
 
     stopGroupEdit(): void {
         this.editingGroupId = null
+        this.confirmBatchDelete = false
+        this.selectedProfileIds.clear()
+        this.lastSelectedIndex = null
         this.resetDragState()
         this.cdr.detectChanges()
+    }
+
+    isProfileSelected(profile: any): boolean {
+        const id = profile?.id
+        return Boolean(id && this.selectedProfileIds.has(id))
+    }
+
+    getSelectedCount(node: GroupTreeNode): number {
+        let count = 0
+        for (const p of node.profiles) {
+            if (p?.id && this.selectedProfileIds.has(p.id)) count++
+        }
+        return count
+    }
+
+    isAllSelected(node: GroupTreeNode): boolean {
+        return node.profiles.length > 0 && this.getSelectedCount(node) === node.profiles.length
+    }
+
+    onToggleSelect(ev: MouseEvent, node: GroupTreeNode, idx: number, profile: any): void {
+        if (!this.isNodeEditing(node)) return
+        const id = this.ensureProfileId(profile)
+        const willSelect = !this.selectedProfileIds.has(id)
+
+        if (
+            ev.shiftKey
+            && this.lastSelectedIndex !== null
+            && this.lastSelectedIndex >= 0
+            && this.lastSelectedIndex < node.profiles.length
+        ) {
+            const start = Math.min(this.lastSelectedIndex, idx)
+            const end = Math.max(this.lastSelectedIndex, idx)
+            for (let i = start; i <= end; i++) {
+                const pid = this.ensureProfileId(node.profiles[i])
+                if (willSelect) this.selectedProfileIds.add(pid)
+                else this.selectedProfileIds.delete(pid)
+            }
+        } else {
+            if (willSelect) this.selectedProfileIds.add(id)
+            else this.selectedProfileIds.delete(id)
+        }
+
+        this.lastSelectedIndex = idx
+        this.confirmBatchDelete = false
+        this.cdr.detectChanges()
+    }
+
+    toggleSelectAll(node: GroupTreeNode): void {
+        if (!this.isNodeEditing(node)) return
+        if (this.isAllSelected(node)) {
+            this.selectedProfileIds.clear()
+        } else {
+            for (const p of node.profiles) {
+                this.selectedProfileIds.add(this.ensureProfileId(p))
+            }
+        }
+        this.lastSelectedIndex = null
+        this.confirmBatchDelete = false
+        this.cdr.detectChanges()
+    }
+
+    requestBatchDelete(node: GroupTreeNode): void {
+        if (!this.isNodeEditing(node) || this.getSelectedCount(node) === 0) return
+        this.confirmDeleteNodeKey = null
+        this.confirmBatchDelete = true
+        this.cdr.detectChanges()
+    }
+
+    async confirmDeleteSelected(node: GroupTreeNode): Promise<void> {
+        if (!this.isNodeEditing(node)) return
+        const targets = node.profiles.filter(p => p?.id && this.selectedProfileIds.has(p.id))
+        if (!targets.length) {
+            this.confirmBatchDelete = false
+            return
+        }
+
+        const extraGroupIds = new Set<string>()
+        if (node.groupId && node.groupId !== '__ungrouped__') {
+            extraGroupIds.add(node.groupId)
+        }
+        const emptiedLeafKeys = targets.length === node.profiles.length && node.children.length === 0
+            ? new Set<string>([node.key])
+            : undefined
+
+        this.confirmBatchDelete = false
+        await this.deleteProfilesBatch(targets, {
+            pruneEmptyGroups: true,
+            extraGroupIds,
+            removedStarredGroupKeys: emptiedLeafKeys,
+        })
+    }
+
+    requestDeleteFolder(node: GroupTreeNode): void {
+        if (this.searchText.trim() || !node?.key || node.key === '__ungrouped__' || node.totalCount <= 0) return
+        this.confirmBatchDelete = false
+        this.confirmDeleteNodeKey = this.confirmDeleteNodeKey === node.key ? null : node.key
+        this.cdr.detectChanges()
+    }
+
+    cancelDeleteFolder(): void {
+        this.confirmDeleteNodeKey = null
+        this.cdr.detectChanges()
+    }
+
+    private collectSubtreeData(node: GroupTreeNode): {
+        profiles: any[]
+        groupIds: Set<string>
+        nodeKeys: Set<string>
+    } {
+        const profiles: any[] = []
+        const groupIds = new Set<string>()
+        const nodeKeys = new Set<string>()
+
+        const walk = (n: GroupTreeNode) => {
+            nodeKeys.add(n.key)
+            if (n.groupId && n.groupId !== '__ungrouped__') {
+                groupIds.add(n.groupId)
+            }
+            for (const p of n.profiles) {
+                profiles.push(p)
+                if (p?.group) groupIds.add(p.group)
+            }
+            for (const child of n.children) {
+                walk(child)
+            }
+        }
+
+        walk(node)
+        return { profiles, groupIds, nodeKeys }
+    }
+
+    async confirmDeleteFolder(node: GroupTreeNode): Promise<void> {
+        if (!node?.key || node.key === '__ungrouped__') return
+        const { profiles, groupIds, nodeKeys } = this.collectSubtreeData(node)
+        this.confirmDeleteNodeKey = null
+        if (this.editingGroupId && groupIds.has(this.editingGroupId)) {
+            this.stopGroupEdit()
+        }
+        await this.deleteProfilesBatch(profiles, {
+            pruneEmptyGroups: true,
+            extraGroupIds: groupIds,
+            removedStarredGroupKeys: nodeKeys,
+            removedSubtreePrefix: `${node.key}/`,
+        })
     }
 
     async resetGroupOrder(groupId: string): Promise<void> {
@@ -1053,7 +1418,7 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
     }
 
     onItemDragStart(ev: DragEvent, node: GroupTreeNode, idx: number, profile: any): void {
-        if (!node.groupId || this.editingGroupId !== node.groupId) return
+        if (!this.isNodeEditing(node) || !node.groupId) return
         const id = this.ensureProfileId(profile)
         this.dragGroupId = node.groupId
         this.dragIndex = idx
@@ -1106,6 +1471,7 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
             ...(hubCfg.groupProfileOrder || {}),
             [node.groupId]: ids,
         }
+        this.lastSelectedIndex = null
         await this.config.save()
         this.rebuildTree()
         this.cdr.detectChanges()
@@ -1125,6 +1491,16 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
 
     @HostListener('window:keydown.escape')
     onWindowEscape(): void {
+        if (this.confirmDeleteNodeKey) {
+            this.confirmDeleteNodeKey = null
+            this.cdr.detectChanges()
+            return
+        }
+        if (this.confirmBatchDelete) {
+            this.confirmBatchDelete = false
+            this.cdr.detectChanges()
+            return
+        }
         if (this.editingGroupId) {
             this.stopGroupEdit()
         }
@@ -1284,49 +1660,127 @@ export class SessionHubSidebarComponent implements OnInit, OnDestroy {
         this.rebuildTree()
     }
 
-    async deleteProfile(profile: any): Promise<void> {
-        const idx = (this.config.store.profiles || []).findIndex((p: any) => p === profile || (profile.id && p.id === profile.id))
-        if (idx >= 0) {
-            this.config.store.profiles.splice(idx, 1)
-            const hubCfg = getSessionHubConfig(this.config)
-            if (profile.id) {
-                const nextKa = { ...hubCfg.profileKeepAlive }
-                delete nextKa[profile.id]
-                hubCfg.profileKeepAlive = nextKa
+    private async deleteProfilesBatch(
+        profilesToDelete: any[],
+        opts: {
+            pruneEmptyGroups?: boolean
+            extraGroupIds?: Set<string>
+            removedStarredGroupKeys?: Set<string>
+            removedSubtreePrefix?: string
+        } = {},
+    ): Promise<void> {
+        const allProfiles = Array.isArray(this.config.store.profiles) ? this.config.store.profiles : []
+        const refSet = new Set<any>(profilesToDelete)
+        const idSet = new Set<string>(profilesToDelete.map(p => p?.id).filter(Boolean))
+        const affectedGroupIds = new Set<string>(opts.extraGroupIds || [])
 
-                const nextLog = { ...hubCfg.profileLog }
-                delete nextLog[profile.id]
-                hubCfg.profileLog = nextLog
+        const deletedProfiles: any[] = []
+        const keptProfiles: any[] = []
 
-                if (Array.isArray(hubCfg.starredProfiles) && hubCfg.starredProfiles.includes(profile.id)) {
-                    hubCfg.starredProfiles = hubCfg.starredProfiles.filter(id => id !== profile.id)
+        for (const p of allProfiles) {
+            const shouldDelete = refSet.has(p) || Boolean(p?.id && idSet.has(p.id))
+            if (shouldDelete) {
+                deletedProfiles.push(p)
+                if (p?.id) idSet.add(p.id)
+                if (p?.group) affectedGroupIds.add(p.group)
+            } else {
+                keptProfiles.push(p)
+            }
+        }
+
+        if (deletedProfiles.length === 0 && !opts.pruneEmptyGroups) return
+
+        this.config.store.profiles = keptProfiles
+
+        const hubCfg = getSessionHubConfig(this.config)
+
+        if (idSet.size > 0) {
+            const nextKa = { ...hubCfg.profileKeepAlive }
+            const nextLog = { ...hubCfg.profileLog }
+            for (const id of idSet) {
+                delete nextKa[id]
+                delete nextLog[id]
+                this.selectedProfileIds.delete(id)
+            }
+            hubCfg.profileKeepAlive = nextKa
+            hubCfg.profileLog = nextLog
+
+            if (Array.isArray(hubCfg.starredProfiles)) {
+                hubCfg.starredProfiles = hubCfg.starredProfiles.filter(id => !idSet.has(id))
+            }
+
+            if (hubCfg.groupProfileOrder) {
+                let orderChanged = false
+                const nextOrders: Record<string, string[]> = {}
+                for (const [gid, ids] of Object.entries(hubCfg.groupProfileOrder)) {
+                    if (Array.isArray(ids)) {
+                        const filteredIds = ids.filter(id => !idSet.has(id))
+                        if (filteredIds.length !== ids.length) orderChanged = true
+                        if (filteredIds.length > 0) nextOrders[gid] = filteredIds
+                    }
                 }
-                if (hubCfg.groupProfileOrder) {
-                    let orderChanged = false
-                    const nextOrders: Record<string, string[]> = {}
-                    for (const [gid, ids] of Object.entries(hubCfg.groupProfileOrder)) {
-                        if (Array.isArray(ids) && ids.includes(profile.id)) {
-                            const filteredIds = ids.filter(id => id !== profile.id)
-                            if (filteredIds.length > 0) nextOrders[gid] = filteredIds
-                            orderChanged = true
-                        } else if (Array.isArray(ids)) {
-                            nextOrders[gid] = ids
-                        }
-                    }
-                    if (orderChanged) {
-                        hubCfg.groupProfileOrder = nextOrders
-                    }
+                if (orderChanged) {
+                    hubCfg.groupProfileOrder = nextOrders
                 }
             }
-            const ep = getEndpointStorageKey(profile)
-            const sharedEndpoint = ep
-                ? (this.config.store.profiles || []).some((p: any) => p.type === 'ssh' && getEndpointStorageKey(p) === ep)
-                : false
-            try {
-                await this.passwordStore.deletePassword(profile, !sharedEndpoint)
-            } catch {}
-            await this.config.save()
-            this.rebuildTree()
         }
+
+        if (opts.pruneEmptyGroups && affectedGroupIds.size > 0 && Array.isArray(this.config.store.groups)) {
+            const usedGroupIds = new Set<string>(
+                keptProfiles.map((p: any) => p?.group).filter(Boolean),
+            )
+            const removedGroupIds = new Set<string>()
+            this.config.store.groups = this.config.store.groups.filter((g: any) => {
+                if (g?.id && affectedGroupIds.has(g.id) && !usedGroupIds.has(g.id)) {
+                    removedGroupIds.add(g.id)
+                    return false
+                }
+                return true
+            })
+            if (removedGroupIds.size > 0 && hubCfg.groupProfileOrder) {
+                const nextOrders = { ...hubCfg.groupProfileOrder }
+                let changed = false
+                for (const gid of removedGroupIds) {
+                    if (gid in nextOrders) {
+                        delete nextOrders[gid]
+                        changed = true
+                    }
+                }
+                if (changed) hubCfg.groupProfileOrder = nextOrders
+            }
+        }
+
+        if ((opts.removedStarredGroupKeys?.size || opts.removedSubtreePrefix) && Array.isArray(hubCfg.starredGroups)) {
+            hubCfg.starredGroups = hubCfg.starredGroups.filter(key => {
+                if (opts.removedStarredGroupKeys?.has(key)) return false
+                if (opts.removedSubtreePrefix && key.startsWith(opts.removedSubtreePrefix)) return false
+                return true
+            })
+        }
+
+        const remainingEndpoints = new Set<string>()
+        for (const p of keptProfiles) {
+            if (p?.type === 'ssh') {
+                const ep = getEndpointStorageKey(p)
+                if (ep) remainingEndpoints.add(ep)
+            }
+        }
+
+        for (const p of deletedProfiles) {
+            const ep = getEndpointStorageKey(p)
+            const sharedEndpoint = Boolean(ep && remainingEndpoints.has(ep))
+            try {
+                await this.passwordStore.deletePassword(p, !sharedEndpoint)
+            } catch {}
+        }
+
+        this.lastSelectedIndex = null
+        await this.config.save()
+        this.rebuildTree()
+        this.cdr.detectChanges()
+    }
+
+    async deleteProfile(profile: any): Promise<void> {
+        await this.deleteProfilesBatch([profile], { pruneEmptyGroups: false })
     }
 }
