@@ -1,7 +1,13 @@
 import * as zlib from 'zlib'
-import { ForwardedPortConfig, ImportedSession, normalizeGroupPath } from './types'
+import { ForwardedPortConfig, ImportedSession, LoginScriptConfig, normalizeGroupPath } from './types'
 
 export type ImportSourceType = 'auto' | 'xshell' | 'mobaxterm' | 'securecrt'
+
+export interface RawImportEntry {
+    name: string
+    relPath: string
+    bytes: Uint8Array
+}
 
 function decodeBytes(bytes: Uint8Array): string {
     if (bytes.length >= 2) {
@@ -34,8 +40,8 @@ function stripLeadingWrapperSegments(dirs: string[]): string[] {
 function extractGroupFromRelativePath(relPath: string): string {
     if (!relPath) return ''
     const parts = relPath.replace(/\\/g, '/').split('/').filter(Boolean)
-    if (parts.length <= 2) return ''
-    const dirs = stripLeadingWrapperSegments(parts.slice(1, -1))
+    if (parts.length <= 1) return ''
+    const dirs = stripLeadingWrapperSegments(parts.slice(0, -1))
     return dirs.join(' / ')
 }
 
@@ -141,11 +147,21 @@ function parseIniSections(text: string): Record<string, Record<string, string>> 
     return result
 }
 
+function getIniSection(ini: Record<string, Record<string, string>>, sectionName: string): Record<string, string> {
+    if (ini[sectionName]) return ini[sectionName]
+    const target = sectionName.toLowerCase()
+    for (const [k, v] of Object.entries(ini)) {
+        if (k.toLowerCase() === target) return v
+    }
+    return {}
+}
+
 function parseXshellFile(text: string, filename: string, groupName: string): ImportedSession | null {
     const ini = parseIniSections(text)
-    const conn = ini['CONNECTION'] || {}
-    const auth = ini['CONNECTION:AUTHENTICATION'] || {}
-    const tunnel = ini['CONNECTION:SSH:TUNNELING'] || {}
+    const conn = getIniSection(ini, 'CONNECTION')
+    const auth = getIniSection(ini, 'CONNECTION:AUTHENTICATION')
+    const ssh = getIniSection(ini, 'CONNECTION:SSH')
+    const tunnel = getIniSection(ini, 'CONNECTION:SSH:TUNNELING')
 
     const protocol = (conn['Protocol'] || 'SSH').toUpperCase()
     if (protocol && !protocol.includes('SSH')) return null
@@ -155,24 +171,114 @@ function parseXshellFile(text: string, filename: string, groupName: string): Imp
     const port = parseInt(conn['Port'] || '22', 10) || 22
     const user = (auth['UserName'] || '').trim()
 
+    // 1. Parse port forwarding rules: Xshell 5/6/7/8 [CONNECTION:SSH] FwdReq_<idx>_<field>
     const forwardedPorts: ForwardedPortConfig[] = []
-    const count = parseInt(tunnel['Count'] || '0', 10) || 0
-    for (let i = 0; i < count; i++) {
-        const raw = tunnel[`Forwarding${i}`] || tunnel[`Forward${i}`] || ''
-        if (!raw) continue
-        const cols = raw.split(',')
-        if (cols.length >= 5) {
-            const typeCode = cols[0].trim()
-            const type: 'Local' | 'Remote' | 'Dynamic' =
-                typeCode === '1' ? 'Remote' : typeCode === '2' ? 'Dynamic' : 'Local'
-            forwardedPorts.push({
-                type,
-                host: cols[1]?.trim() || '127.0.0.1',
-                port: parseInt(cols[2], 10) || 0,
-                targetAddress: type === 'Dynamic' ? '' : (cols[3]?.trim() || '127.0.0.1'),
-                targetPort: type === 'Dynamic' ? 0 : (parseInt(cols[4], 10) || 0),
-                description: cols[5]?.trim() || '',
-            })
+    const fwdMap = new Map<number, Record<string, string>>()
+
+    for (const [k, v] of Object.entries(ssh)) {
+        const m = k.match(/^FwdReq_(\d+)_([A-Za-z0-9]+)$/i)
+        if (!m) continue
+        const idx = parseInt(m[1], 10)
+        const field = m[2].toLowerCase()
+        let bucket = fwdMap.get(idx)
+        if (!bucket) {
+            bucket = {}
+            fwdMap.set(idx, bucket)
+        }
+        bucket[field] = v
+    }
+
+    const sortedFwdIndices = Array.from(fwdMap.keys()).sort((a, b) => a - b)
+    for (const idx of sortedFwdIndices) {
+        const item = fwdMap.get(idx)!
+        const listenPort = parseInt(item['port'] || '0', 10) || 0
+        if (listenPort <= 0) continue
+
+        const incoming = (item['incoming'] || '0').trim()
+        const type: 'Local' | 'Remote' | 'Dynamic' =
+            incoming === '1' ? 'Remote' : incoming === '2' ? 'Dynamic' : 'Local'
+
+        const rawSource = (item['source'] || '').trim()
+        const listenHost = rawSource && rawSource.toLowerCase() !== 'localhost'
+            ? rawSource
+            : '127.0.0.1'
+
+        forwardedPorts.push({
+            type,
+            host: listenHost,
+            port: listenPort,
+            targetAddress: type === 'Dynamic' ? '' : ((item['host'] || '').trim() || '127.0.0.1'),
+            targetPort: type === 'Dynamic' ? 0 : (parseInt(item['hostport'] || '0', 10) || 0),
+            description: (item['description'] || '').trim(),
+        })
+    }
+
+    // Legacy fallback: [CONNECTION:SSH:TUNNELING]
+    if (forwardedPorts.length === 0) {
+        const count = parseInt(tunnel['Count'] || '0', 10) || 0
+        for (let i = 0; i < count; i++) {
+            const raw = tunnel[`Forwarding${i}`] || tunnel[`Forward${i}`] || ''
+            if (!raw) continue
+            const cols = raw.split(',')
+            if (cols.length >= 5) {
+                const typeCode = cols[0].trim()
+                const type: 'Local' | 'Remote' | 'Dynamic' =
+                    typeCode === '1' ? 'Remote' : typeCode === '2' ? 'Dynamic' : 'Local'
+                const listenPort = parseInt(cols[2], 10) || 0
+                if (listenPort <= 0) continue
+                forwardedPorts.push({
+                    type,
+                    host: cols[1]?.trim() || '127.0.0.1',
+                    port: listenPort,
+                    targetAddress: type === 'Dynamic' ? '' : (cols[3]?.trim() || '127.0.0.1'),
+                    targetPort: type === 'Dynamic' ? 0 : (parseInt(cols[4], 10) || 0),
+                    description: cols[5]?.trim() || '',
+                })
+            }
+        }
+    }
+
+    // 2. Parse login scripts: [CONNECTION:AUTHENTICATION] UseExpectSend / ExpectSend_*
+    const scripts: LoginScriptConfig[] = []
+    const useExpectSend = (auth['UseExpectSend'] || '').trim()
+    if (useExpectSend !== '0') {
+        const declaredCount = parseInt(auth['ExpectSend_Count'] || '', 10)
+        const scriptMap = new Map<number, { expect?: string; send?: string }>()
+
+        for (const [k, v] of Object.entries(auth)) {
+            const m = k.match(/^ExpectSend_(Expect|Send)_(\d+)$/i)
+            if (!m) continue
+            const field = m[1].toLowerCase() as 'expect' | 'send'
+            const idx = parseInt(m[2], 10)
+            let bucket = scriptMap.get(idx)
+            if (!bucket) {
+                bucket = {}
+                scriptMap.set(idx, bucket)
+            }
+            bucket[field] = v
+        }
+
+        const shouldImportScripts = useExpectSend === '1'
+            || (useExpectSend === '' && (declaredCount > 0 || scriptMap.size > 0))
+
+        if (shouldImportScripts) {
+            const indices = Number.isFinite(declaredCount) && declaredCount > 0
+                ? Array.from({ length: declaredCount }, (_, i) => i)
+                : Array.from(scriptMap.keys()).sort((a, b) => a - b)
+
+            for (const idx of indices) {
+                const rule = scriptMap.get(idx)
+                if (!rule) continue
+                const expect = rule.expect ?? ''
+                const send = rule.send ?? ''
+                if (!expect && !send) continue
+                scripts.push({
+                    expect,
+                    send,
+                    isRegex: false,
+                    optional: false,
+                })
+            }
         }
     }
 
@@ -185,6 +291,7 @@ function parseXshellFile(text: string, filename: string, groupName: string): Imp
         port,
         user,
         forwardedPorts,
+        scripts,
     }
 }
 
@@ -234,6 +341,7 @@ function parseMobaXtermFile(text: string): ImportedSession[] {
                 user,
                 privateKey,
                 forwardedPorts: [],
+                scripts: [],
             })
         }
     }
@@ -300,6 +408,7 @@ function parseSecureCrtIni(text: string, filename: string, relPath: string): Imp
         user,
         privateKey: identity || undefined,
         forwardedPorts,
+        scripts: [],
     }
 }
 
@@ -345,6 +454,7 @@ function parseSecureCrtXml(text: string): ImportedSession[] {
                     user: getStr('Username'),
                     privateKey: getStr('Identity Filename V2') || getStr('Identity Filename') || undefined,
                     forwardedPorts: [],
+                    scripts: [],
                 })
             } else {
                 walk(child, [...pathStack, keyName])
@@ -356,39 +466,79 @@ function parseSecureCrtXml(text: string): ImportedSession[] {
     return sessions
 }
 
-export async function parseImportedFiles(
-    files: File[],
+function buildFallbackRelPaths(files: File[]): string[] {
+    const rawPaths = files.map(f => ((f as any).path || '').replace(/\\/g, '/'))
+    if (rawPaths.some(p => !p)) return files.map(() => '')
+
+    const dirPartsList = rawPaths.map(p => p.split('/').slice(0, -1).filter(Boolean))
+    if (!dirPartsList.length) return files.map(() => '')
+
+    let commonLen = dirPartsList[0].length
+    for (let i = 1; i < dirPartsList.length; i++) {
+        let j = 0
+        while (j < commonLen && j < dirPartsList[i].length && dirPartsList[0][j] === dirPartsList[i][j]) {
+            j++
+        }
+        commonLen = j
+    }
+
+    const sliceFrom = Math.max(0, commonLen - 1)
+    return rawPaths.map(p => {
+        const parts = p.split('/').filter(Boolean)
+        return parts.slice(sliceFrom).join('/')
+    })
+}
+
+export function parseImportedEntries(
+    entries: RawImportEntry[],
     source: ImportSourceType = 'auto',
-): Promise<ImportedSession[]> {
+): ImportedSession[] {
     const results: ImportedSession[] = []
 
-    for (const file of files) {
-        const lower = file.name.toLowerCase()
-        const relPath = (file as any).webkitRelativePath || ''
+    for (const entry of entries) {
+        const lower = entry.name.toLowerCase()
+        const relPath = entry.relPath || ''
 
         if (source === 'xshell' || (source === 'auto' && (lower.endsWith('.xts') || lower.endsWith('.xsh')))) {
             if (lower.endsWith('.xts')) {
-                const bytes = new Uint8Array(await file.arrayBuffer())
-                results.push(...parseXshellArchive(bytes))
+                results.push(...parseXshellArchive(entry.bytes))
             } else if (lower.endsWith('.xsh')) {
-                const text = decodeBytes(new Uint8Array(await file.arrayBuffer()))
-                const parsed = parseXshellFile(text, file.name, extractGroupFromRelativePath(relPath))
+                const text = decodeBytes(entry.bytes)
+                const parsed = parseXshellFile(text, entry.name, extractGroupFromRelativePath(relPath))
                 if (parsed) results.push(parsed)
             }
         } else if (source === 'mobaxterm' || (source === 'auto' && lower.endsWith('.mxtsessions'))) {
-            const text = decodeBytes(new Uint8Array(await file.arrayBuffer()))
+            const text = decodeBytes(entry.bytes)
             results.push(...parseMobaXtermFile(text))
         } else if (source === 'securecrt' || (source === 'auto' && (lower.endsWith('.ini') || lower.endsWith('.xml')))) {
             if (lower.endsWith('.xml')) {
-                const text = decodeBytes(new Uint8Array(await file.arrayBuffer()))
+                const text = decodeBytes(entry.bytes)
                 results.push(...parseSecureCrtXml(text))
             } else if (lower.endsWith('.ini')) {
-                const text = decodeBytes(new Uint8Array(await file.arrayBuffer()))
-                const parsed = parseSecureCrtIni(text, file.name, relPath)
+                const text = decodeBytes(entry.bytes)
+                const parsed = parseSecureCrtIni(text, entry.name, relPath)
                 if (parsed) results.push(parsed)
             }
         }
     }
 
     return results
+}
+
+export async function parseImportedFiles(
+    files: File[],
+    source: ImportSourceType = 'auto',
+    fromDirectory = false,
+): Promise<ImportedSession[]> {
+    const fallbackRels = fromDirectory ? buildFallbackRelPaths(files) : files.map(() => '')
+    const entries: RawImportEntry[] = []
+
+    for (let i = 0; i < files.length; i++) {
+        const file = files[i]
+        const relPath = (file as any).webkitRelativePath || fallbackRels[i] || ''
+        const bytes = new Uint8Array(await file.arrayBuffer())
+        entries.push({ name: file.name, relPath, bytes })
+    }
+
+    return parseImportedEntries(entries, source)
 }

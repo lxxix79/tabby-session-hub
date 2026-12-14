@@ -1,9 +1,13 @@
-import { Component, OnInit } from '@angular/core'
+import * as fs from 'fs'
+import * as path from 'path'
+import { ChangeDetectorRef, Component, OnInit } from '@angular/core'
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
 import { ConfigService } from 'tabby-core'
 import { tr } from './i18n'
-import { ImportSourceType, parseImportedFiles } from './importers'
+import { ImportSourceType, parseImportedEntries, parseImportedFiles, RawImportEntry } from './importers'
 import { generateId, getSessionHubConfig, HubLanguage, ImportedSession, normalizeGroupPath } from './types'
+
+const SUPPORTED_EXTS = new Set(['.xts', '.xsh', '.mxtsessions', '.ini', '.xml'])
 
 @Component({
     selector: 'tsh-import-modal',
@@ -83,13 +87,13 @@ import { generateId, getSessionHubConfig, HubLanguage, ImportedSession, normaliz
                     <div><strong>{{ t('fileImportTitle') }}</strong>: {{ t('fileImportDesc') }}</div>
                 </div>
                 <div class="d-flex gap-2">
-                    <label class="btn btn-outline-primary btn-sm mb-0">
+                    <button type="button" class="btn btn-outline-primary btn-sm" (click)="pickFolder(folderInput)">
                         {{ t('pickFolder') }}
-                        <input type="file" hidden webkitdirectory multiple (change)="onFilesSelected($event)" />
-                    </label>
+                    </button>
+                    <input #folderInput type="file" hidden webkitdirectory multiple (change)="onFilesSelected($event, true)" />
                     <label class="btn btn-primary btn-sm mb-0">
                         {{ t('pickFiles') }}
-                        <input type="file" hidden multiple accept=".xts,.xsh,.mxtsessions,.ini,.xml" (change)="onFilesSelected($event)" />
+                        <input type="file" hidden multiple accept=".xts,.xsh,.mxtsessions,.ini,.xml" (change)="onFilesSelected($event, false)" />
                     </label>
                 </div>
             </div>
@@ -119,6 +123,7 @@ import { generateId, getSessionHubConfig, HubLanguage, ImportedSession, normaliz
                                 {{ item.name }}
                                 <span class="badge bg-secondary ms-1" *ngIf="item.groupName">{{ item.groupName }}</span>
                                 <span class="badge bg-info ms-1" *ngIf="item.forwardedPorts.length">PF {{ item.forwardedPorts.length }}</span>
+                                <span class="badge bg-primary ms-1" *ngIf="item.scripts.length">SCR {{ item.scripts.length }}</span>
                                 <span class="badge bg-warning text-dark ms-1" *ngIf="item.isDuplicate">{{ t('duplicateBadge') }}</span>
                             </div>
                             <div class="text-muted font-monospace" style="font-size:11px;">
@@ -153,6 +158,7 @@ export class SessionImportModalComponent implements OnInit {
     constructor(
         public activeModal: NgbActiveModal,
         private config: ConfigService,
+        private cdr: ChangeDetectorRef,
     ) {}
 
     t(key: string): string {
@@ -167,14 +173,7 @@ export class SessionImportModalComponent implements OnInit {
         return this.parsed.filter(x => x.selected).length
     }
 
-    async onFilesSelected(event: Event): Promise<void> {
-        const input = event.target as HTMLInputElement
-        const files = Array.from(input.files || [])
-        if (!files.length) return
-
-        this.statusMsg = this.t('parsingFiles')
-        const items = await parseImportedFiles(files, this.source)
-
+    private finalizeParsed(items: ImportedSession[]): void {
         const existingProfiles = (this.config.store.profiles || []).filter((p: any) => p.type === 'ssh')
         for (const item of items) {
             item.isDuplicate = existingProfiles.some((p: any) =>
@@ -187,6 +186,75 @@ export class SessionImportModalComponent implements OnInit {
 
         this.parsed = items
         this.statusMsg = items.length ? '' : this.t('noSessionsFound')
+        this.cdr.detectChanges()
+    }
+
+    private collectEntriesFromDir(rootDir: string): RawImportEntry[] {
+        const entries: RawImportEntry[] = []
+        const rootName = path.basename(rootDir)
+
+        const walk = (currentDir: string) => {
+            let dirItems: fs.Dirent[]
+            try {
+                dirItems = fs.readdirSync(currentDir, { withFileTypes: true })
+            } catch {
+                return
+            }
+
+            for (const dirent of dirItems) {
+                const fullPath = path.join(currentDir, dirent.name)
+                if (dirent.isDirectory()) {
+                    walk(fullPath)
+                } else if (dirent.isFile()) {
+                    const ext = path.extname(dirent.name).toLowerCase()
+                    if (!SUPPORTED_EXTS.has(ext)) continue
+                    try {
+                        const buf = fs.readFileSync(fullPath)
+                        const relInside = path.relative(rootDir, fullPath).replace(/\\/g, '/')
+                        const relPath = rootName ? `${rootName}/${relInside}` : relInside
+                        entries.push({
+                            name: dirent.name,
+                            relPath,
+                            bytes: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
+                        })
+                    } catch {}
+                }
+            }
+        }
+
+        walk(rootDir)
+        return entries
+    }
+
+    async pickFolder(folderInput: HTMLInputElement): Promise<void> {
+        try {
+            const req = (window as any).require
+            const remote = req ? req('@electron/remote') : null
+            if (remote?.dialog?.showOpenDialog) {
+                const res = await remote.dialog.showOpenDialog({
+                    properties: ['openDirectory'],
+                })
+                if (res.canceled || !res.filePaths?.[0]) return
+                this.statusMsg = this.t('parsingFiles')
+                this.cdr.detectChanges()
+                const entries = this.collectEntriesFromDir(res.filePaths[0])
+                const items = parseImportedEntries(entries, this.source)
+                this.finalizeParsed(items)
+                return
+            }
+        } catch {}
+
+        folderInput.click()
+    }
+
+    async onFilesSelected(event: Event, fromDirectory = false): Promise<void> {
+        const input = event.target as HTMLInputElement
+        const files = Array.from(input.files || [])
+        if (!files.length) return
+
+        this.statusMsg = this.t('parsingFiles')
+        const items = await parseImportedFiles(files, this.source, fromDirectory)
+        this.finalizeParsed(items)
         input.value = ''
     }
 
@@ -228,6 +296,7 @@ export class SessionImportModalComponent implements OnInit {
                     auth: item.privateKey ? 'publicKey' : null,
                     privateKeys: item.privateKey ? [item.privateKey] : [],
                     forwardedPorts: item.forwardedPorts || [],
+                    scripts: item.scripts || [],
                 },
             }
             if (groupId) profile.group = groupId

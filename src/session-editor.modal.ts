@@ -127,6 +127,9 @@ interface EditableLoginScript extends LoginScriptConfig {
             gap: 6px;
             align-items: center;
         }
+        .tsh-pf-inputs.dynamic {
+            grid-template-columns: 1fr 86px 1fr;
+        }
         .tsh-script-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
@@ -311,19 +314,24 @@ interface EditableLoginScript extends LoginScriptConfig {
                     <div class="tsh-card tsh-pf-row" *ngFor="let pf of forwardedPorts; let idx = index">
                         <div class="d-flex justify-content-between align-items-center">
                             <div class="tsh-seg">
-                                <button type="button" [class.active]="pf.type === 'Local'" (click)="pf.type = 'Local'">Local</button>
-                                <button type="button" [class.active]="pf.type === 'Remote'" (click)="pf.type = 'Remote'">Remote</button>
-                                <button type="button" [class.active]="pf.type === 'Dynamic'" (click)="pf.type = 'Dynamic'">Dynamic</button>
+                                <button type="button" [class.active]="pf.type === 'Local'" (click)="setPortForwardType(pf, 'Local')">Local</button>
+                                <button type="button" [class.active]="pf.type === 'Remote'" (click)="setPortForwardType(pf, 'Remote')">Remote</button>
+                                <button type="button" [class.active]="pf.type === 'Dynamic'" (click)="setPortForwardType(pf, 'Dynamic')">Dynamic</button>
                             </div>
                             <button type="button" class="btn btn-sm btn-outline-danger" (click)="removePortForward(idx)">{{ t('delete') }}</button>
                         </div>
 
-                        <div class="tsh-pf-inputs">
+                        <div class="tsh-pf-inputs" [class.dynamic]="pf.type === 'Dynamic'">
                             <input type="text" class="form-control form-control-sm" [(ngModel)]="pf.host" placeholder="127.0.0.1" />
                             <input type="number" class="form-control form-control-sm" [(ngModel)]="pf.port" [placeholder]="t('localPortPh')" />
-                            <span class="text-center text-muted">→</span>
-                            <input type="text" class="form-control form-control-sm" [(ngModel)]="pf.targetAddress" [disabled]="pf.type === 'Dynamic'" [placeholder]="t('targetAddrPh')" />
-                            <input type="number" class="form-control form-control-sm" [(ngModel)]="pf.targetPort" [disabled]="pf.type === 'Dynamic'" [placeholder]="t('targetPortPh')" />
+                            <ng-container *ngIf="pf.type !== 'Dynamic'; else dynamicPfHint">
+                                <span class="text-center text-muted">→</span>
+                                <input type="text" class="form-control form-control-sm" [(ngModel)]="pf.targetAddress" [placeholder]="t('targetAddrPh')" />
+                                <input type="number" class="form-control form-control-sm" [(ngModel)]="pf.targetPort" [placeholder]="t('targetPortPh')" />
+                            </ng-container>
+                            <ng-template #dynamicPfHint>
+                                <span class="small text-muted ps-2">SOCKS5</span>
+                            </ng-template>
                         </div>
 
                         <input type="text" class="form-control form-control-sm" [(ngModel)]="pf.description" [placeholder]="t('pfDescPh')" />
@@ -608,14 +616,17 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
             }
             this.cdr.detectChanges()
 
-            this.forwardedPorts = (opt.forwardedPorts || []).map((pf: any) => ({
-                type: pf.type || 'Local',
-                host: pf.host || '127.0.0.1',
-                port: pf.port || 0,
-                targetAddress: pf.targetAddress || '',
-                targetPort: pf.targetPort || 0,
-                description: pf.description || '',
-            }))
+            this.forwardedPorts = (opt.forwardedPorts || []).map((pf: any) => {
+                const type: 'Local' | 'Remote' | 'Dynamic' = pf.type || 'Local'
+                return {
+                    type,
+                    host: pf.host || '127.0.0.1',
+                    port: pf.port || 0,
+                    targetAddress: type === 'Dynamic' ? '' : (pf.targetAddress || ''),
+                    targetPort: type === 'Dynamic' ? 0 : (pf.targetPort || 0),
+                    description: pf.description || '',
+                }
+            })
 
             this.loginScripts = (opt.scripts || []).map((sc: any) => ({
                 expect: sc.expect || '',
@@ -659,6 +670,17 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
             targetPort: 80,
             description: '',
         })
+    }
+
+    setPortForwardType(pf: ForwardedPortConfig, type: 'Local' | 'Remote' | 'Dynamic'): void {
+        pf.type = type
+        if (type === 'Dynamic') {
+            pf.targetAddress = ''
+            pf.targetPort = 0
+        } else {
+            if (!pf.targetAddress) pf.targetAddress = '127.0.0.1'
+            if (!pf.targetPort) pf.targetPort = 80
+        }
     }
 
     removePortForward(index: number): void {

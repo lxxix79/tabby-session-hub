@@ -70,6 +70,7 @@ export interface ImportedSession {
     user: string
     privateKey?: string
     forwardedPorts: ForwardedPortConfig[]
+    scripts: LoginScriptConfig[]
 }
 
 export function getDefaultLogDir(): string {
