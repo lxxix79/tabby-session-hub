@@ -35,6 +35,7 @@ export interface ProfileKeepAliveOverride {
 export interface ProfileLogOverride {
     mode: OverrideMode
     logMode?: SessionLogMode
+    timestamp?: boolean
     directory?: string
 }
 
@@ -53,6 +54,7 @@ export interface SessionHubConfig {
     logDirectory: string
     logFilenameTemplate: string
     logMode: SessionLogMode
+    logTimestamp: boolean
     profileLog: Record<string, ProfileLogOverride>
     starredProfiles: string[]
     starredGroups: string[]
@@ -92,6 +94,7 @@ export const DEFAULT_HUB_CONFIG: SessionHubConfig = {
     logDirectory: getDefaultLogDir(),
     logFilenameTemplate: '{session}-{date}-{time}',
     logMode: 'clean',
+    logTimestamp: false,
     profileLog: {},
     starredProfiles: [],
     starredGroups: [],
@@ -147,6 +150,7 @@ export function getSessionHubConfig(config: ConfigService): SessionHubConfig {
         raw.logFilenameTemplate = DEFAULT_HUB_CONFIG.logFilenameTemplate
     }
     if (raw.logMode !== 'clean' && raw.logMode !== 'raw') raw.logMode = DEFAULT_HUB_CONFIG.logMode
+    if (typeof raw.logTimestamp !== 'boolean') raw.logTimestamp = DEFAULT_HUB_CONFIG.logTimestamp
     if (!raw.profileLog || typeof raw.profileLog !== 'object') raw.profileLog = {}
     if (!Array.isArray(raw.starredProfiles)) raw.starredProfiles = []
     if (!Array.isArray(raw.starredGroups)) raw.starredGroups = []

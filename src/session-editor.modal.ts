@@ -481,6 +481,14 @@ interface EditableLoginScript extends LoginScriptConfig {
                             </div>
                         </div>
 
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <div>
+                                <div class="small">{{ t('logTimestampTitle') }}</div>
+                                <div class="text-muted" style="font-size:11px;">{{ t('logTimestampDesc') }}</div>
+                            </div>
+                            <toggle [(ngModel)]="logTimestamp"></toggle>
+                        </div>
+
                         <div>
                             <label class="form-label small text-muted">{{ t('customLogDir') }}</label>
                             <input type="text" class="form-control font-monospace" [(ngModel)]="logDirectory" placeholder="D:\\Logs\\Prod" />
@@ -536,6 +544,7 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
 
     logPolicy: OverrideMode = 'inherit'
     logMode: SessionLogMode = 'clean'
+    logTimestamp = false
     logDirectory = ''
 
     existingGroupNames: string[] = []
@@ -572,6 +581,7 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
         this.kaPayload = hubCfg.payload
         this.kaResetOnOutput = hubCfg.resetOnOutput
         this.logMode = hubCfg.logMode
+        this.logTimestamp = hubCfg.logTimestamp
 
         if (this.profile) {
             this.isNew = false
@@ -651,6 +661,7 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
                 if (logOv) {
                     this.logPolicy = logOv.mode || 'inherit'
                     if (logOv.logMode) this.logMode = logOv.logMode
+                    if (typeof logOv.timestamp === 'boolean') this.logTimestamp = logOv.timestamp
                     if (logOv.directory) this.logDirectory = logOv.directory
                 }
             }
@@ -884,8 +895,8 @@ export class SessionEditorModalComponent implements OnInit, OnDestroy {
         } else {
             const cleanDir = this.logDirectory.trim()
             nextLog[targetId] = cleanDir
-                ? { mode: this.logPolicy, logMode: this.logMode, directory: cleanDir }
-                : { mode: this.logPolicy, logMode: this.logMode }
+                ? { mode: this.logPolicy, logMode: this.logMode, timestamp: this.logTimestamp, directory: cleanDir }
+                : { mode: this.logPolicy, logMode: this.logMode, timestamp: this.logTimestamp }
         }
         hubCfg.profileLog = nextLog
 

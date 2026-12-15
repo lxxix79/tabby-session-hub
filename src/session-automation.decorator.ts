@@ -92,6 +92,9 @@ export class SessionHubDecorator extends TerminalDecorator {
         const logOverride = profileId ? hubCfg.profileLog[profileId] : undefined
         const logDirectory = logOverride?.directory?.trim() || hubCfg.logDirectory
         const logMode: SessionLogMode = logOverride?.logMode || hubCfg.logMode
+        const logTimestamp: boolean = typeof logOverride?.timestamp === 'boolean'
+            ? logOverride.timestamp
+            : hubCfg.logTimestamp
         const logBaseName = buildLogBaseName(hubCfg.logFilenameTemplate, profileName)
 
         let enableLog = false
@@ -101,7 +104,7 @@ export class SessionHubDecorator extends TerminalDecorator {
 
         if (enableLog) {
             try {
-                state.logger = new SessionLogWriter(logDirectory, logBaseName, logMode)
+                state.logger = new SessionLogWriter(logDirectory, logBaseName, logMode, logTimestamp)
             } catch (err) {
                 console.error('[Session Hub] Failed to initialize session log:', err)
             }

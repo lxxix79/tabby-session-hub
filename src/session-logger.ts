@@ -25,6 +25,13 @@ export function buildLogBaseName(template: string, sessionName: string, now = ne
     return sanitizeFilePart(rendered) || `${safeSession}-${date}-${time}`
 }
 
+export function formatLogTimestamp(now = new Date()): string {
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+    const time = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`
+    return `[${date} ${time}] `
+}
+
 type ParserState = 'NORMAL' | 'ESC' | 'CSI' | 'OSC' | 'OSC_ESC'
 
 class CleanTerminalFilter {
@@ -117,12 +124,14 @@ class CleanTerminalFilter {
 export class SessionLogWriter {
     private stream: fs.WriteStream | null = null
     private cleanFilter: CleanTerminalFilter | null = null
+    private rawLineStart = true
     public readonly fullPath: string
 
     constructor(
         directory: string,
         baseName: string,
         private mode: SessionLogMode,
+        private timestamp = false,
     ) {
         const safeDir = directory.trim()
         fs.mkdirSync(safeDir, { recursive: true, mode: 0o700 })
@@ -132,9 +141,31 @@ export class SessionLogWriter {
 
         if (this.mode === 'clean') {
             this.cleanFilter = new CleanTerminalFilter(chunk => {
-                this.stream?.write(chunk)
+                const out = this.timestamp ? `${formatLogTimestamp()}${chunk}` : chunk
+                this.stream?.write(out)
             })
         }
+    }
+
+    private writeRawWithTimestamp(text: string): void {
+        if (!this.stream || !text) return
+        let out = ''
+        let cursor = 0
+        while (cursor < text.length) {
+            if (this.rawLineStart) {
+                out += formatLogTimestamp()
+                this.rawLineStart = false
+            }
+            const nlIdx = text.indexOf('\n', cursor)
+            if (nlIdx === -1) {
+                out += text.slice(cursor)
+                break
+            }
+            out += text.slice(cursor, nlIdx + 1)
+            cursor = nlIdx + 1
+            this.rawLineStart = true
+        }
+        this.stream.write(out)
     }
 
     write(data: any): void {
@@ -146,7 +177,11 @@ export class SessionLogWriter {
                 : String(data ?? '')
 
         if (this.mode === 'raw') {
-            this.stream.write(text)
+            if (this.timestamp) {
+                this.writeRawWithTimestamp(text)
+            } else {
+                this.stream.write(text)
+            }
         } else {
             this.cleanFilter?.feed(text)
         }

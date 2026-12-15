@@ -175,6 +175,14 @@ import { getSessionHubConfig, HubLanguage, SessionHubConfig } from './types'
 
         <div class="form-line">
             <div class="header">
+                <div class="title">{{ t('logTimestampSettingTitle') }}</div>
+                <div class="description">{{ t('logTimestampSettingDesc') }}</div>
+            </div>
+            <toggle [(ngModel)]="hub.logTimestamp" (ngModelChange)="save()"></toggle>
+        </div>
+
+        <div class="form-line">
+            <div class="header">
                 <div class="title">{{ t('logDirSettingTitle') }}</div>
                 <div class="description">{{ t('logDirSettingDesc') }}</div>
             </div>
