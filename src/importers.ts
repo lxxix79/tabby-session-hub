@@ -9,6 +9,14 @@ export interface RawImportEntry {
     bytes: Uint8Array
 }
 
+interface XshellProxyConfig {
+    name: string
+    type: number
+    host: string
+    port: number
+    jumpHost: string
+}
+
 function decodeBytes(bytes: Uint8Array): string {
     if (bytes.length >= 2) {
         if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes)
@@ -156,20 +164,116 @@ function getIniSection(ini: Record<string, Record<string, string>>, sectionName:
     return {}
 }
 
-function parseXshellFile(text: string, filename: string, groupName: string): ImportedSession | null {
+function getIniValue(section: Record<string, string>, key: string): string {
+    if (key in section) return section[key]
+    const target = key.toLowerCase()
+    for (const [k, v] of Object.entries(section)) {
+        if (k.toLowerCase() === target) return v
+    }
+    return ''
+}
+
+function isXshellProxyPath(filePath: string): boolean {
+    const normalized = (filePath || '').replace(/\\/g, '/')
+    return /(^|\/)(common\/)?proxy\/.+\.ini$/i.test(normalized)
+}
+
+function normalizeProxyKey(raw: string): string {
+    return (raw || '')
+        .replace(/\\/g, '/')
+        .replace(/^\/+|\/+$/g, '')
+        .replace(/\.ini$/i, '')
+        .trim()
+        .toLowerCase()
+}
+
+function parseXshellProxyIni(text: string, filename: string): XshellProxyConfig | null {
+    // Reject SecureCRT ini format (S:"..."= / D:"..."=)
+    if (/^[SDZ]:"[^"]+"/m.test(text)) return null
+
+    const ini = parseIniSections(text)
+    let sec = getIniSection(ini, 'SECTION')
+    if (Object.keys(sec).length === 0) {
+        const firstSection = Object.values(ini).find(v => Object.keys(v).length > 0)
+        if (!firstSection) return null
+        sec = firstSection
+    }
+
+    const rawType = getIniValue(sec, 'TYPE').trim()
+    const rawHost = getIniValue(sec, 'HOST').trim()
+    const rawPort = getIniValue(sec, 'PORT').trim()
+    const rawJumpHost = getIniValue(sec, 'JUMPHOST').trim()
+
+    if (!rawType && !rawHost && !rawPort && !rawJumpHost) return null
+
+    const parsedType = parseInt(rawType, 10)
+    const parsedPort = parseInt(rawPort, 10)
+
+    return {
+        name: stripExtension(filename),
+        type: Number.isFinite(parsedType) ? parsedType : -1,
+        host: rawHost,
+        port: Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 0,
+        jumpHost: rawJumpHost,
+    }
+}
+
+function registerProxyConfig(
+    proxyMap: Map<string, XshellProxyConfig>,
+    relPath: string,
+    filename: string,
+    cfg: XshellProxyConfig,
+): void {
+    const baseKey = normalizeProxyKey(filename)
+    if (baseKey && !proxyMap.has(baseKey)) {
+        proxyMap.set(baseKey, cfg)
+    }
+
+    const normalized = (relPath || '').replace(/\\/g, '/')
+    const match = normalized.match(/(?:^|\/)(?:common\/)?proxy\/(.+)$/i)
+    if (match && match[1]) {
+        const subKey = normalizeProxyKey(match[1])
+        if (subKey) proxyMap.set(subKey, cfg)
+    }
+}
+
+function lookupProxyConfig(
+    proxyMap: Map<string, XshellProxyConfig> | undefined,
+    rawProxyName: string,
+): XshellProxyConfig | undefined {
+    if (!proxyMap || proxyMap.size === 0 || !rawProxyName) return undefined
+    const directKey = normalizeProxyKey(rawProxyName)
+    if (directKey && proxyMap.has(directKey)) {
+        return proxyMap.get(directKey)
+    }
+    const baseName = rawProxyName.replace(/\\/g, '/').split('/').pop() || ''
+    const baseKey = normalizeProxyKey(baseName)
+    if (baseKey && proxyMap.has(baseKey)) {
+        return proxyMap.get(baseKey)
+    }
+    return undefined
+}
+
+function parseXshellFile(
+    text: string,
+    filename: string,
+    groupName: string,
+    proxyMap?: Map<string, XshellProxyConfig>,
+): ImportedSession | null {
     const ini = parseIniSections(text)
     const conn = getIniSection(ini, 'CONNECTION')
     const auth = getIniSection(ini, 'CONNECTION:AUTHENTICATION')
     const ssh = getIniSection(ini, 'CONNECTION:SSH')
     const tunnel = getIniSection(ini, 'CONNECTION:SSH:TUNNELING')
+    const proxySec = getIniSection(ini, 'CONNECTION:PROXY')
 
-    const protocol = (conn['Protocol'] || 'SSH').toUpperCase()
+    const protocol = (getIniValue(conn, 'Protocol') || 'SSH').toUpperCase()
     if (protocol && !protocol.includes('SSH')) return null
-    const host = (conn['Host'] || '').trim()
+    const host = getIniValue(conn, 'Host').trim()
     if (!host) return null
 
-    const port = parseInt(conn['Port'] || '22', 10) || 22
-    const user = (auth['UserName'] || '').trim()
+    const port = parseInt(getIniValue(conn, 'Port') || '22', 10) || 22
+    const user = getIniValue(auth, 'UserName').trim()
 
     // 1. Parse port forwarding rules: Xshell 5/6/7/8 [CONNECTION:SSH] FwdReq_<idx>_<field>
     const forwardedPorts: ForwardedPortConfig[] = []
@@ -215,7 +319,7 @@ function parseXshellFile(text: string, filename: string, groupName: string): Imp
 
     // Legacy fallback: [CONNECTION:SSH:TUNNELING]
     if (forwardedPorts.length === 0) {
-        const count = parseInt(tunnel['Count'] || '0', 10) || 0
+        const count = parseInt(getIniValue(tunnel, 'Count') || '0', 10) || 0
         for (let i = 0; i < count; i++) {
             const raw = tunnel[`Forwarding${i}`] || tunnel[`Forward${i}`] || ''
             if (!raw) continue
@@ -240,9 +344,9 @@ function parseXshellFile(text: string, filename: string, groupName: string): Imp
 
     // 2. Parse login scripts: [CONNECTION:AUTHENTICATION] UseExpectSend / ExpectSend_*
     const scripts: LoginScriptConfig[] = []
-    const useExpectSend = (auth['UseExpectSend'] || '').trim()
+    const useExpectSend = getIniValue(auth, 'UseExpectSend').trim()
     if (useExpectSend !== '0') {
-        const declaredCount = parseInt(auth['ExpectSend_Count'] || '', 10)
+        const declaredCount = parseInt(getIniValue(auth, 'ExpectSend_Count'), 10)
         const scriptMap = new Map<number, { expect?: string; send?: string }>()
 
         for (const [k, v] of Object.entries(auth)) {
@@ -282,6 +386,32 @@ function parseXshellFile(text: string, filename: string, groupName: string): Imp
         }
     }
 
+    // 3. Resolve Proxy reference from [CONNECTION:PROXY] -> Common/Proxy/<name>.ini
+    let socksProxyHost: string | undefined
+    let socksProxyPort: number | undefined
+    let jumpHostName: string | undefined
+
+    const rawProxyName = getIniValue(proxySec, 'Proxy').trim()
+    if (rawProxyName) {
+        const proxyDef = lookupProxyConfig(proxyMap, rawProxyName)
+        if (proxyDef) {
+            if (proxyDef.jumpHost) {
+                jumpHostName = proxyDef.jumpHost
+                    .replace(/\\/g, '/')
+                    .replace(/\.xsh$/i, '')
+                    .trim()
+            } else if ((proxyDef.type === 1 || proxyDef.type === 2) && proxyDef.host) {
+                // Xshell Proxy TYPE: 0=HTTP, 1=SOCKS4, 2=SOCKS5
+                socksProxyHost = proxyDef.host.toLowerCase() === 'localhost'
+                    ? '127.0.0.1'
+                    : proxyDef.host
+                if (proxyDef.port >= 1 && proxyDef.port <= 65535) {
+                    socksProxyPort = proxyDef.port
+                }
+            }
+        }
+    }
+
     return {
         selected: true,
         source: 'xshell',
@@ -290,20 +420,38 @@ function parseXshellFile(text: string, filename: string, groupName: string): Imp
         host,
         port,
         user,
+        socksProxyHost,
+        socksProxyPort,
+        jumpHostName,
         forwardedPorts,
         scripts,
     }
 }
 
-function parseXshellArchive(bytes: Uint8Array): ImportedSession[] {
+function parseXshellArchive(
+    bytes: Uint8Array,
+    fallbackProxyMap?: Map<string, XshellProxyConfig>,
+): ImportedSession[] {
     const { entries } = extractZipEntries(bytes)
+    const proxyMap = new Map<string, XshellProxyConfig>(fallbackProxyMap || [])
+
+    // First pass: load Common/Proxy/*.ini inside the .xts archive
+    for (const entry of entries) {
+        if (!isXshellProxyPath(entry.path)) continue
+        const baseName = entry.path.replace(/\\/g, '/').split('/').pop() || ''
+        if (!baseName) continue
+        const text = decodeBytes(entry.data)
+        const cfg = parseXshellProxyIni(text, baseName)
+        if (cfg) registerProxyConfig(proxyMap, entry.path, baseName, cfg)
+    }
+
     const sessions: ImportedSession[] = []
     for (const entry of entries) {
         if (!entry.path.toLowerCase().endsWith('.xsh')) continue
         const baseName = entry.path.replace(/\\/g, '/').split('/').pop() || 'session.xsh'
         const groupName = extractGroupFromArchivePath(entry.path)
         const text = decodeBytes(entry.data)
-        const parsed = parseXshellFile(text, baseName, groupName)
+        const parsed = parseXshellFile(text, baseName, groupName, proxyMap)
         if (parsed) sessions.push(parsed)
     }
     return sessions
@@ -494,17 +642,41 @@ export function parseImportedEntries(
     source: ImportSourceType = 'auto',
 ): ImportedSession[] {
     const results: ImportedSession[] = []
+    const xshellProxyMap = new Map<string, XshellProxyConfig>()
+    const consumedProxyEntries = new Set<RawImportEntry>()
+
+    // First pass: collect Xshell Common/Proxy/*.ini definitions before parsing .xsh files
+    if (source === 'auto' || source === 'xshell') {
+        const hasXshellFiles = source === 'xshell'
+            || entries.some(e => e.name.toLowerCase().endsWith('.xsh') || e.name.toLowerCase().endsWith('.xts'))
+
+        for (const entry of entries) {
+            const lower = entry.name.toLowerCase()
+            if (!lower.endsWith('.ini')) continue
+            const inProxyDir = isXshellProxyPath(entry.relPath)
+            if (!inProxyDir && !hasXshellFiles) continue
+
+            const text = decodeBytes(entry.bytes)
+            const cfg = parseXshellProxyIni(text, entry.name)
+            if (cfg) {
+                registerProxyConfig(xshellProxyMap, entry.relPath, entry.name, cfg)
+                consumedProxyEntries.add(entry)
+            }
+        }
+    }
 
     for (const entry of entries) {
+        if (consumedProxyEntries.has(entry)) continue
+
         const lower = entry.name.toLowerCase()
         const relPath = entry.relPath || ''
 
         if (source === 'xshell' || (source === 'auto' && (lower.endsWith('.xts') || lower.endsWith('.xsh')))) {
             if (lower.endsWith('.xts')) {
-                results.push(...parseXshellArchive(entry.bytes))
+                results.push(...parseXshellArchive(entry.bytes, xshellProxyMap))
             } else if (lower.endsWith('.xsh')) {
                 const text = decodeBytes(entry.bytes)
-                const parsed = parseXshellFile(text, entry.name, extractGroupFromRelativePath(relPath))
+                const parsed = parseXshellFile(text, entry.name, extractGroupFromRelativePath(relPath), xshellProxyMap)
                 if (parsed) results.push(parsed)
             }
         } else if (source === 'mobaxterm' || (source === 'auto' && lower.endsWith('.mxtsessions'))) {
@@ -529,6 +701,7 @@ export async function parseImportedFiles(
     files: File[],
     source: ImportSourceType = 'auto',
     fromDirectory = false,
+    extraEntries: RawImportEntry[] = [],
 ): Promise<ImportedSession[]> {
     const fallbackRels = fromDirectory ? buildFallbackRelPaths(files) : files.map(() => '')
     const entries: RawImportEntry[] = []
@@ -538,6 +711,10 @@ export async function parseImportedFiles(
         const relPath = (file as any).webkitRelativePath || fallbackRels[i] || ''
         const bytes = new Uint8Array(await file.arrayBuffer())
         entries.push({ name: file.name, relPath, bytes })
+    }
+
+    if (extraEntries.length > 0) {
+        entries.push(...extraEntries)
     }
 
     return parseImportedEntries(entries, source)

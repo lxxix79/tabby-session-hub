@@ -122,6 +122,16 @@ const SUPPORTED_EXTS = new Set(['.xts', '.xsh', '.mxtsessions', '.ini', '.xml'])
                             <div class="fw-semibold text-truncate">
                                 {{ item.name }}
                                 <span class="badge bg-secondary ms-1" *ngIf="item.groupName">{{ item.groupName }}</span>
+                                <span
+                                    class="badge bg-info text-dark ms-1"
+                                    *ngIf="item.socksProxyHost"
+                                    [title]="item.socksProxyHost + (item.socksProxyPort ? ':' + item.socksProxyPort : '')"
+                                >SOCKS{{ item.socksProxyPort ? ' :' + item.socksProxyPort : '' }}</span>
+                                <span
+                                    class="badge bg-secondary ms-1"
+                                    *ngIf="item.jumpHostName"
+                                    [title]="item.jumpHostName"
+                                >JUMP</span>
                                 <span class="badge bg-info ms-1" *ngIf="item.forwardedPorts.length">PF {{ item.forwardedPorts.length }}</span>
                                 <span class="badge bg-primary ms-1" *ngIf="item.scripts.length">SCR {{ item.scripts.length }}</span>
                                 <span class="badge bg-warning text-dark ms-1" *ngIf="item.isDuplicate">{{ t('duplicateBadge') }}</span>
@@ -189,8 +199,74 @@ export class SessionImportModalComponent implements OnInit {
         this.cdr.detectChanges()
     }
 
+    private collectProxyDirEntries(proxyDir: string, seenFullPaths: Set<string>): RawImportEntry[] {
+        const entries: RawImportEntry[] = []
+        const walk = (currentDir: string) => {
+            let dirItems: fs.Dirent[]
+            try {
+                dirItems = fs.readdirSync(currentDir, { withFileTypes: true })
+            } catch {
+                return
+            }
+
+            for (const dirent of dirItems) {
+                const fullPath = path.join(currentDir, dirent.name)
+                if (dirent.isDirectory()) {
+                    walk(fullPath)
+                } else if (dirent.isFile() && path.extname(dirent.name).toLowerCase() === '.ini') {
+                    const resolved = path.resolve(fullPath)
+                    if (seenFullPaths.has(resolved)) continue
+                    seenFullPaths.add(resolved)
+                    try {
+                        const buf = fs.readFileSync(fullPath)
+                        const relInside = path.relative(proxyDir, fullPath).replace(/\\/g, '/')
+                        entries.push({
+                            name: dirent.name,
+                            relPath: `Common/Proxy/${relInside}`,
+                            bytes: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
+                        })
+                    } catch {}
+                }
+            }
+        }
+        walk(proxyDir)
+        return entries
+    }
+
+    private discoverNearbyProxyEntries(startDirs: string[], seenFullPaths: Set<string>): RawImportEntry[] {
+        const extra: RawImportEntry[] = []
+        const checkedDirs = new Set<string>()
+
+        for (const startDir of startDirs) {
+            let current = (startDir || '').trim()
+            for (let level = 0; level < 6 && current; level++) {
+                const candidates = [
+                    path.join(current, 'com', 'Common', 'Proxy'),
+                    path.join(current, 'Common', 'Proxy'),
+                    path.join(current, 'Proxy'),
+                ]
+                for (const candidate of candidates) {
+                    const resolved = path.resolve(candidate)
+                    if (checkedDirs.has(resolved)) continue
+                    checkedDirs.add(resolved)
+                    try {
+                        if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
+                            extra.push(...this.collectProxyDirEntries(resolved, seenFullPaths))
+                        }
+                    } catch {}
+                }
+                const parent = path.dirname(current)
+                if (!parent || parent === current) break
+                current = parent
+            }
+        }
+
+        return extra
+    }
+
     private collectEntriesFromDir(rootDir: string): RawImportEntry[] {
         const entries: RawImportEntry[] = []
+        const seenFullPaths = new Set<string>()
         const rootName = path.basename(rootDir)
 
         const walk = (currentDir: string) => {
@@ -208,6 +284,9 @@ export class SessionImportModalComponent implements OnInit {
                 } else if (dirent.isFile()) {
                     const ext = path.extname(dirent.name).toLowerCase()
                     if (!SUPPORTED_EXTS.has(ext)) continue
+                    const resolved = path.resolve(fullPath)
+                    if (seenFullPaths.has(resolved)) continue
+                    seenFullPaths.add(resolved)
                     try {
                         const buf = fs.readFileSync(fullPath)
                         const relInside = path.relative(rootDir, fullPath).replace(/\\/g, '/')
@@ -223,6 +302,16 @@ export class SessionImportModalComponent implements OnInit {
         }
 
         walk(rootDir)
+
+        // Auto-discover sibling/ancestor Xshell Common/Proxy/*.ini even if user picked only Sessions/ or a subfolder
+        const hasXshell = entries.some(e => {
+            const lower = e.name.toLowerCase()
+            return lower.endsWith('.xsh') || lower.endsWith('.xts')
+        })
+        if (hasXshell) {
+            entries.push(...this.discoverNearbyProxyEntries([rootDir], seenFullPaths))
+        }
+
         return entries
     }
 
@@ -253,7 +342,29 @@ export class SessionImportModalComponent implements OnInit {
         if (!files.length) return
 
         this.statusMsg = this.t('parsingFiles')
-        const items = await parseImportedFiles(files, this.source, fromDirectory)
+
+        // When running inside Electron, auto-discover nearby Xshell Common/Proxy/*.ini via file.path
+        let extraProxyEntries: RawImportEntry[] = []
+        try {
+            const seenFullPaths = new Set<string>()
+            const startDirs = new Set<string>()
+            let hasXshell = false
+            for (const f of files) {
+                const lower = f.name.toLowerCase()
+                if (lower.endsWith('.xsh') || lower.endsWith('.xts')) hasXshell = true
+                const rawPath = (f as any).path
+                if (typeof rawPath === 'string' && rawPath) {
+                    const resolved = path.resolve(rawPath)
+                    seenFullPaths.add(resolved)
+                    startDirs.add(path.dirname(resolved))
+                }
+            }
+            if (hasXshell && startDirs.size > 0) {
+                extraProxyEntries = this.discoverNearbyProxyEntries(Array.from(startDirs), seenFullPaths)
+            }
+        } catch {}
+
+        const items = await parseImportedFiles(files, this.source, fromDirectory, extraProxyEntries)
         this.finalizeParsed(items)
         input.value = ''
     }
@@ -283,24 +394,64 @@ export class SessionImportModalComponent implements OnInit {
         if (!Array.isArray(this.config.store.profiles)) this.config.store.profiles = []
 
         const toImport = this.parsed.filter(x => x.selected)
+        const pendingJumpLinks: Array<{ profile: any; jumpHostName: string }> = []
+
         for (const item of toImport) {
             const groupId = this.ensureGroupId(item.groupName)
+            const options: any = {
+                host: item.host,
+                port: item.port || 22,
+                user: item.user || 'root',
+                auth: item.privateKey ? 'publicKey' : null,
+                privateKeys: item.privateKey ? [item.privateKey] : [],
+                forwardedPorts: item.forwardedPorts || [],
+                scripts: item.scripts || [],
+            }
+            if (item.socksProxyHost) {
+                options.socksProxyHost = item.socksProxyHost
+                if (item.socksProxyPort && item.socksProxyPort >= 1 && item.socksProxyPort <= 65535) {
+                    options.socksProxyPort = item.socksProxyPort
+                }
+            }
+
             const profile: any = {
                 id: generateId('ssh:hub'),
                 type: 'ssh',
                 name: item.name,
-                options: {
-                    host: item.host,
-                    port: item.port || 22,
-                    user: item.user || 'root',
-                    auth: item.privateKey ? 'publicKey' : null,
-                    privateKeys: item.privateKey ? [item.privateKey] : [],
-                    forwardedPorts: item.forwardedPorts || [],
-                    scripts: item.scripts || [],
-                },
+                options,
             }
             if (groupId) profile.group = groupId
             this.config.store.profiles.push(profile)
+
+            if (item.jumpHostName) {
+                pendingJumpLinks.push({ profile, jumpHostName: item.jumpHostName })
+            }
+        }
+
+        if (pendingJumpLinks.length > 0) {
+            const allSsh = (this.config.store.profiles || []).filter((p: any) => p.type === 'ssh')
+            const groupNameById = new Map<string, string>()
+            for (const g of this.config.store.groups || []) {
+                if (g?.id) groupNameById.set(g.id, normalizeGroupPath(g.name || ''))
+            }
+
+            for (const { profile, jumpHostName } of pendingJumpLinks) {
+                const targetFull = normalizeGroupPath(jumpHostName).toLowerCase()
+                const targetBase = (jumpHostName.replace(/\\/g, '/').split('/').pop() || '').trim().toLowerCase()
+
+                const match = allSsh.find((p: any) => {
+                    if (p === profile || !p?.id) return false
+                    const gName = p.group ? (groupNameById.get(p.group) || '') : ''
+                    const full = normalizeGroupPath(gName ? `${gName}/${p.name || ''}` : (p.name || '')).toLowerCase()
+                    return full === targetFull
+                }) || allSsh.find((p: any) =>
+                    p !== profile && p?.id && (p.name || '').trim().toLowerCase() === targetBase,
+                )
+
+                if (match?.id) {
+                    profile.options.jumpHost = match.id
+                }
+            }
         }
 
         await this.config.save()

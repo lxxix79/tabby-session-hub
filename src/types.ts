@@ -71,6 +71,9 @@ export interface ImportedSession {
     port: number
     user: string
     privateKey?: string
+    socksProxyHost?: string
+    socksProxyPort?: number
+    jumpHostName?: string
     forwardedPorts: ForwardedPortConfig[]
     scripts: LoginScriptConfig[]
 }
